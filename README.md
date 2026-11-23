@@ -161,7 +161,7 @@ chỉ bằng một lệnh. Công cụ phân tích từng clip (cắt cảnh, đ�
 Claude), lập kế hoạch dựng bằng **một** lượt gọi model, rồi dựng và xuất MP4 bằng
 [OpenChatCut](https://github.com/0xsline/OpenChatCut). Đây là bản thử nghiệm sớm: kết quả còn thô.
 
-Lệnh chính sau khi cài: `python -m videoauto.watch`. Lần đầu nó hỏi ba thư mục (video nguồn, kịch bản, xuất video), lưu vào
+Lệnh chính sau khi cài: `python -m videoauto.watch`. Lần đầu nó hỏi ba thư mục (video nguồn, kịch bản, xuất video) và một thư mục âm thanh tuỳ chọn, lưu vào
 `videoauto.local.yaml` nếu bạn đồng ý, rồi chạy mãi: mỗi tệp kịch bản `.txt` mới thả vào thư mục
 kịch bản thành một video (`tap-nguc.txt` → `tap-nguc.mp4`), lần lượt từng cái một; video cũ không
 bao giờ bị ghi đè (lần sau thành `tap-nguc-2.mp4`). Kịch bản xong chuyển vào `done/`, lỗi chuyển
@@ -223,7 +223,12 @@ videoauto không thể biết hình phải đứng, nên coi là cảnh ngang v�
 nằm nghiêng bị phóng to. Cách xử lý: quay cảnh dọc bằng thiết bị có ghi thẻ xoay (điện thoại ghi
 thẻ này); clip có thẻ xoay được videoauto tự chuẩn hoá thành hình đứng.
 
-Chưa làm được: phụ đề theo lời nói, nhạc nền, cắt bám theo chủ thể (hiện cắt chính giữa); phần
+Âm thanh: tiếng gốc của clip tắt mặc định (`audio.keep_source`). Nhạc nền, tiếng động và lồng tiếng
+lấy từ thư mục âm thanh, theo các dòng `MUSIC:`, `AUDIO:`, `VOICE:` trong kịch bản; model chỉ đọc
+được **tên tệp**, nên hãy đặt tên tệp nói rõ đó là âm thanh gì (`sfx/ho-do-manh.wav`). Không có tệp
+nào khớp tên thì bỏ qua và cảnh báo, không lấy tệp gần giống. Xem **Sound**.
+
+Chưa làm được: phụ đề theo lời nói, cắt bám theo chủ thể (hiện cắt chính giữa); phần
 nhận giọng nói (tắt mặc định) chưa được kiểm thử trên clip có lời nói.
 Chỉ mới chạy thử trên Windows 11.
 
@@ -236,13 +241,14 @@ Claude, asks a model **once** for an edit plan (which shots, in what order, one 
 validates that plan hard, and then drives the [OpenChatCut](https://github.com/0xsline/OpenChatCut)
 `occ` command line to assemble and render the MP4.
 
-The main command, once installed, is `python -m videoauto.watch` (the folder watcher, below): it asks for three folders once, then turns every script
+The main command, once installed, is `python -m videoauto.watch` (the folder watcher, below): it asks for three folders (and an optional audio folder) once, then turns every script
 (`.txt`) dropped into the scripts folder into a video. For a single run from the command line,
 `python -m videoauto.run` uses `footage_dir` (and optionally `script_file` and `brand`) from
 `config.yaml` (**One build from the command line**). The output is a crude first cut: picked and ordered shots, a colour look
 per clip, transitions and a few effects as much as `style.variety` asks, a fade in and out, an
-optional logo, and text overlays for the lines your script asks for.
-It is not a finished edit with subtitles or music (see **What this does not do yet**).
+optional logo, text overlays for the lines your script asks for, and music, sound effects and
+voice-over from an audio folder when you give one (**Sound**); the clips' own sound is off by default.
+It is not a finished edit with subtitles (see **What this does not do yet**).
 It has been developed and run on **Windows 11 only**. The macOS/Linux commands below are the
 standard ones for each tool but have not been tested with videoauto.
 
@@ -373,8 +379,9 @@ other projects apart: `py -3.12 -m venv .venv` then `.venv\Scripts\activate` bef
 
 Optional extras:
 
-- `pip install -e ".[music]"` adds BPM, beat and energy analysis for audio files placed in a
-  `music/` subfolder (librosa). The plan does not use music yet, so you can skip this.
+- `pip install -e ".[music]"` adds tempo (BPM) analysis for the files of the audio folder
+  (librosa), shown to the planner next to each music file (**Sound**). Without it the sounds are
+  still used, only without a tempo, so you can skip this.
   The extra caps numpy below 2.3 on purpose: **Windows Smart App Control** blocks
   `numpy/random/_sfc64.pyd` from numpy 2.5.x, which librosa loads through scipy/numba. numpy 2.2.6
   loads fine. Do not turn Smart App Control off; the cap is the fix. The video path does not use
@@ -434,6 +441,19 @@ style:                               # optional; steers the planner. Editable li
   prefer_luts: []                    # LUT ids from catalogue.json, e.g. [builtin:look-teal-orange]
   variety: medium                    # low | medium | high (ít | vừa | nhiều): how varied colour looks,
                                      # effects, transitions and text templates are (empty = medium)
+
+audio_dir: ""                  # optional: folder of music, sound effects and voice-over files (README, Sound);
+                               # empty = no sound added (override: run --audio <folder>; watcher: 4th question)
+audio:
+  keep_source: false           # the clips' own sound: false = muted (default), true = kept
+  music: auto                  # auto = the planner picks a music file by its name | "" = none |
+                               # a description ("nhạc sôi động") | a file in audio_dir (nhac/a.mp3)
+  music_volume: 0.6            # 0-1
+  duck_volume: 0.15            # 0-1: music volume while a voice-over plays
+  voice_volume: 1.0            # 0-1
+  sfx_volume: 1.0              # 0-1
+  music_fade_in: 1.0           # seconds (0-10)
+  music_fade_out: 1.5          # seconds (0-10)
 
 catalogue: catalogue.json     # made by python -m videoauto.setup (and again whenever OpenChatCut changes)
 
@@ -835,6 +855,70 @@ api_key_env = "VIDEOAUTO_API_KEY"   # the key is read from this environment vari
 ```
 
 
+#### Sound: music, sound effects, voice-over (`audio_dir`, `AUDIO:` / `VOICE:` / `MUSIC:`)
+
+**The clips' own sound is off by default** (`audio.keep_source: false`): camera sound from a gym
+is mostly noise. Set it to `true` to keep it.
+
+Everything else comes from one folder you choose, `audio_dir` (or `--audio <folder>` on
+`videoauto.run`, or the watcher's optional 4th question). Without it, nothing is added. Files may sit
+in subfolders; `.mp3 .wav .m4a .flac .ogg .aac .opus` are read.
+
+**Name the files for what they are.** The planner cannot hear: all it learns about a sound is its
+path in the folder, its length, and (with the `[music]` extra) its tempo. So
+
+```
+am-thanh\
+  nhac\soi-dong-128bpm.mp3
+  nhac\thu-gian-piano.mp3
+  sfx\ho-do-manh.wav
+  sfx\tieng-vo-tay.wav
+  long-tieng\canh-3.wav
+```
+
+works; `track01.mp3` will never be picked by description.
+
+**Asking for sound in the script.** Three kinds of line, at the start of a line or of a `|` column:
+
+```
+MUSIC: nhạc sôi động                    background music for the whole video
+0-3s  | Mở cửa phòng tập
+      | AUDIO: tiếng hô dô mạnh         a sound effect, chosen by file name
+3-6s  | Kéo tạ
+      | AUDIO: sfx/ho-do.wav @ 0.5s     exactly this file, for 0.5 seconds
+6-9s  | Kết | VOICE: long-tieng/canh-3.wav
+```
+
+- A sound in a timed beat starts at that beat. A `VOICE:` outside any beat starts at 0. Only an
+  `AUDIO:` outside any beat is placed by the planner (`"at"` in its reply).
+- A request **by description** gets the one file whose name or folder clearly says the same thing.
+  When none does, it is skipped with a warning that names it
+  (`AUDIO: tiếng hô dô mạnh: không có tệp nào trong thư mục âm thanh khớp theo tên, bỏ qua (không lấy tệp gần giống)`).
+  A wrong sound is worse than none, the same rule as for footage. A file the model names that is not
+  in the folder is rejected the same way.
+- A request **by file** (`sfx/ho-do.wav`, or a bare name when it is unique) is used as is; a missing
+  file is a warning. `@ 2.5s` plays that long, or the whole file if it is shorter (with a warning).
+- No `MUSIC:` line: `audio.music` decides. `auto` lets the planner pick a music file by its name
+  (none fits: no music, with a warning); `""` means no music; a description or a file works like a
+  `MUSIC:` line.
+
+**Mixing.** Music starts at 0 (or at its beat, for a `MUSIC:` line inside one), is cut where the video ends (a warning when it is shorter than the
+video), and fades in and out (`music_fade_in`, `music_fade_out`). While a voice-over plays, the music
+goes down to `duck_volume` over 0.25 s and comes back after it; voices less than 0.5 s apart keep
+it down in between. Each role gets its own audio track; sound effects that overlap get a second one.
+All of this was checked against a real `occ` render (muted clips, music trimmed with fades, music
+at 0.8 lowered to 0.2 under a voice).
+
+**What gets recorded.** `plan.json` has `"audio": {"keep_source", "items": [...]}`, one item per
+sound: file, its sha256, start, length, volume, fades, the request it answers and the planner's
+reason. `final.mp4.build.json` has `"sounds"`, one record per item with `ok` and the error.
+
+**When placing a sound fails in OpenChatCut**, the build stops **before the render** if the script
+asked for that sound, or if muting the clips failed: a video with the wrong sound is not delivered.
+The automatic music (`audio.music: auto`) is only a warning; its item is taken off the timeline again
+so the video does not get longer. A file that changed after the plan was made (different sha256) is
+not used.
+
 ### The folder watcher (`python -m videoauto.watch`)
 
 ```powershell
@@ -853,15 +937,16 @@ again after every save from key **S** (below).
 or made from another OpenChatCut), the logo and model access are checked once. **Every** problem is
 listed in one message (`Lỗi: Còn 3 việc cần sửa trước khi chạy …`), so one round of fixes is enough;
 then it exits with code 2. On a first run (no `videoauto.local.yaml` yet, or a `config.yaml` that
-still holds the sample paths marked `CHANGE`) the three questions below come **first** and are
+still holds the sample paths marked `CHANGE`) the questions below come **first** and are
 saved, and the check runs after them: a new user always gets to answer them.
 
-**2. Three questions** (Vietnamese, in this order):
+**2. Three questions and an optional fourth** (Vietnamese, in this order):
 
 ```
 1. Thư mục video nguồn [D:\quay\thu-vien]:
 2. Thư mục kịch bản [D:\kich-ban]:
 3. Thư mục xuất video [D:\video\xuat]:
+4. Thư mục âm thanh (nhạc nền, tiếng động, lồng tiếng; Enter = không dùng):
 Tóm tắt: …
 Lưu lại cho lần sau? [Y/n]
 ```
@@ -869,6 +954,8 @@ Lưu lại cho lần sau? [Y/n]
 The first time there is no `[default]`. Later runs show the saved value: Enter keeps it, typing a
 path replaces it. Answers are saved to `videoauto.local.yaml` in the current folder (git-ignored;
 `config.yaml` stays the committed example), and only when you answer yes.
+The audio folder (**Sound**) is optional: Enter with nothing saved means none, and `-` forgets a
+saved one. When it is not set here, `audio_dir` of `config.yaml` is used, if any.
 `--paths` prints the saved paths and exits; `--reset` forgets them.
 
 Each answer is checked as you type it and asked again if it is wrong, so nothing fails later:
@@ -876,7 +963,8 @@ surrounding quotes (drag-and-drop) and a trailing `\` are removed; the footage f
 contain at least one video; a missing scripts folder is offered for creation; the output folder is
 created if missing and must be writable; the three folders must differ; the scripts folder must not
 be inside the footage folder (a script would be indexed as a source), and neither may the output
-folder (finished videos would be indexed as footage).
+folder (finished videos would be indexed as footage). The audio folder must not be the scripts
+folder or lie inside the output folder.
 
 **3. Folders.** Everything goes **inside the output folder** you chose, next to the videos; the
 watcher never writes anywhere you did not name:
@@ -1056,7 +1144,8 @@ python -m videoauto.run
 
 Everything can be overridden for one run:
 `python -m videoauto.run D:\footage\other-shoot --script my-script.txt --out output\other`
-(`--footage <folder>` works the same as the positional folder; `--out` defaults to `output/`).
+(`--footage <folder>` works the same as the positional folder; `--out` defaults to `output/`;
+`--audio <folder>` replaces `audio_dir`).
 
 Progress is printed in Vietnamese, one block per stage:
 
@@ -1109,8 +1198,10 @@ Add `--debug` to any command for a full Python traceback.
   an overlay is on screen there are no transitions.
 - The brand tagline is not written on screen unless you put it in a `TEXT:` line.
 - Overlay templates keep their own font: keyword pop falls back to a serif face.
-- No music: files in `music/` are analysed (BPM, beats) but never placed in the edit; the output
-  carries the source clips' own sound.
+- Sound is chosen by **file name** only: the planner cannot hear, so a badly named file is never
+  picked by description, and cuts do not follow the music's beats. Ducking lowers the music under
+  a voice-over file only, not under speech in the clips (`audio.keep_source: true`).
+- No text-to-speech: a voice-over must be a recorded file in the audio folder.
 - The watcher (`videoauto.watch`) has not yet been run at logon or as a service.
 - Speech transcription (Whisper) is wired in but untested on real speech.
 - Planning is one model call that cannot see the footage: colour, effects and transitions are chosen

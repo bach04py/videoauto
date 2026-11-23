@@ -90,6 +90,35 @@
         "reason": { "type": "string" }
       }
     },
+    "audio": {
+      "description": "Sound on the audio tracks. keep_source=false mutes the clips' own sound. Items are files of audio_dir (path inside it + sha256), timeline seconds, cut to end with the video.",
+      "type": "object", "additionalProperties": false,
+      "required": ["keep_source", "items"],
+      "properties": {
+        "keep_source": { "type": "boolean" },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["id", "role", "file", "sha256", "at", "duration", "volume", "required"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "role": { "enum": ["music", "voice", "sfx"] },
+              "file": { "type": "string", "minLength": 1 },
+              "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+              "at": { "type": "number", "minimum": 0 },
+              "duration": { "type": "number", "exclusiveMinimum": 0 },
+              "volume": { "type": "number", "minimum": 0, "maximum": 1 },
+              "fade_in": { "type": "number", "minimum": 0 },
+              "fade_out": { "type": "number", "minimum": 0 },
+              "request": { "type": "string" },
+              "reason": { "type": "string" },
+              "required": { "description": "Asked for by a script line: if it cannot be placed, no video is rendered.", "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
     "text_lines": { "description": "The TEXT lines of the user script: the only text overlays may show.", "type": "array", "items": { "type": "string" } },
     "script": { "type": "string" },
     "script_source": { "description": "user = followed config script_file; planner = written by the model", "enum": ["user", "planner"] },

@@ -41,6 +41,7 @@ class BuildReport:
     commands: list[dict] = field(default_factory=list)
     error: UserError | None = None
     overlays: list[dict] = field(default_factory=list)     # one record per planned overlay
+    sounds: list[dict] = field(default_factory=list)       # one record per planned sound
     encoder: dict | None = None                             # gpu.verify(): what encoded the video
     kept_video: Path | None = None                          # failed build: the video kept as .loi.mp4
 
@@ -50,7 +51,7 @@ class BuildReport:
                 "item_commands": self.attempted, "item_failures": self.failed,
                 "seconds": round(self.seconds, 1), "warnings": self.warnings, "encoder": self.encoder,
                 "kept_video": str(self.kept_video) if self.kept_video else None,
-                "overlays": self.overlays, "commands": self.commands}
+                "overlays": self.overlays, "sounds": self.sounds, "commands": self.commands}
 
 
 def load_plan(path: Path) -> dict:
@@ -201,6 +202,11 @@ class Builder:
         if not real:
             raise BuildAborted("Không đặt được clip nào lên timeline, không xuất video.")
 
+        problem = self._place_audio(rep, pid, plan, fps, real, cursor)
+        if problem:          # asked-for sound (or the muting) that did not make it: no render
+            raise BuildAborted(f"{problem}; dừng trước khi xuất để không ra video sai âm thanh. "
+                               "Xem tệp báo cáo .build.json cạnh tệp xuất.")
+
         if plan.get("overlays"):                    # before the logo: its track must end up above
             self._place_overlays(rep, pid, plan["overlays"], cat, fps)
             bad = [r for r in rep.overlays if not r["ok"]]
@@ -245,6 +251,98 @@ class Builder:
                                f"{rep.encoder.get('fallback', '')} Đặt gpu_encode: auto nếu chấp nhận mã hoá CPU.")
 
     # ------------------------------------------------------------------
+    def _place_audio(self, rep: BuildReport, pid: str, plan: dict, fps: int, videos: list[str],
+                     timeline_frames: int) -> str | None:
+        """Mute the clips (unless audio.keep_source), then every sound of plan["audio"]: import_asset
+        -> edit_track create (audio) -> edit_item add -> edit_item update (length, volume, fades,
+        ducking keyframes). Arguments as probed against occ (README, Sound). Returns why a REQUIRED
+        part failed (the muting, or a sound the script asked for), else None; an optional one (the
+        config's automatic music) is a warning."""
+        from ..cache import sha256_of
+        from ..soundtrack import duck_keyframes
+        cfg = self.cfg
+        call = ["tools", "call", None, "--project", pid, "--apply"]
+        audio = plan.get("audio") or {"keep_source": cfg.audio.keep_source, "items": []}
+        if not cfg.audio.keep_source:
+            r = self._soft("mute clips", _with(call, "edit_item"),
+                           {"updates": [{"type": "video", "itemId": i, "volume": 0} for i in videos]})
+            if not r.ok:
+                return f"Không tắt được tiếng gốc của clip ({r.error})"
+        items = audio.get("items") or []
+        if not items:
+            return None
+        voices = [i for i in items if i["role"] == "voice"]
+        assets: dict[str, str] = {}
+        tracks: dict[str, list[tuple[str, list[tuple[int, int]]]]] = {}   # role -> [(track id, spans)]
+        order = sorted(items, key=lambda i: ({"music": 0, "voice": 1, "sfx": 2}[i["role"]], i["at"]))
+        for it in order:
+            what = f"âm thanh {it['id']} ({it['role']} '{it['file']}')"
+            err = self._sound(call, it, assets, tracks, voices, fps, timeline_frames, sha256_of, duck_keyframes)
+            rep.sounds.append({**it, "ok": err is None, "error": err})
+            if err is None:
+                continue
+            if it.get("required"):
+                return f"Không đặt được {what} mà kịch bản yêu cầu: {err}"
+            rep.warnings.append(f"bỏ {what}: {err}")
+        return None
+
+    def _sound(self, call, it, assets, tracks, voices, fps, timeline_frames, sha256_of, duck_keyframes) -> str | None:
+        cfg = self.cfg
+        if cfg.audio_dir is None:
+            return "chưa đặt audio_dir trong config.yaml"
+        path = cfg.audio_dir / it["file"]
+        if not path.is_file() or sha256_of(path) != it["sha256"]:
+            return f"tệp '{path}' không còn, hoặc đã đổi nội dung từ lúc lập kế hoạch"
+        if it["sha256"] not in assets:
+            r = self._soft(f"sound import {it['id']}", _with(call, "import_asset"), {"path": str(path)})
+            got = ((r.tool_result().get("imported") or [{}])[0]) if r.ok else {}
+            if not got.get("id"):
+                return f"không nhập được vào OpenChatCut ({r.error or 'không có id'})"
+            assets[it["sha256"]] = got["id"]
+        start = round(it["at"] * fps)
+        frames = min(round(it["duration"] * fps), timeline_frames - start)
+        if frames < 1:
+            return "nằm ngoài video"
+        # one audio track per role; sound effects that overlap get another track
+        track = None
+        for tid, spans in tracks.get(it["role"], []):
+            if all(start >= b or start + frames <= a for a, b in spans):
+                track = tid
+                spans.append((start, start + frames))
+                break
+        if track is None:
+            r = self._soft(f"sound track {it['role']}", _with(call, "edit_track"),
+                           {"action": "create", "json": json.dumps({"trackType": "audio"})})
+            track = ((r.tool_result().get("created") or [{}])[0]).get("id") if r.ok else None
+            if track is None:
+                return f"không tạo được track âm thanh ({r.error})"
+            tracks.setdefault(it["role"], []).append((track, [(start, start + frames)]))
+        r = self._soft(f"sound add {it['id']}", _with(call, "edit_item"),
+                       {"adds": [{"type": "audio", "assetId": assets[it["sha256"]], "track": track,
+                                  "fromFrame": start}]})
+        try:
+            item = r.tool_result()["results"][0]["placed"]["itemId"] if r.ok else None
+        except (KeyError, IndexError, TypeError):
+            item = None
+        if item is None:
+            return f"không đặt được lên timeline ({r.error or 'không có itemId'})"
+        upd = {"type": "audio", "itemId": item, "durationInFrames": frames, "volume": it["volume"]}
+        if it.get("fade_in"):
+            upd["fadeInSeconds"] = min(it["fade_in"], frames / fps / 2)
+        if it.get("fade_out"):
+            upd["fadeOutSeconds"] = min(it["fade_out"], frames / fps / 2)
+        if it["role"] == "music" and voices:
+            keys = duck_keyframes({**it, "duration": frames / fps}, voices, fps, cfg.audio.duck_volume)
+            if keys:
+                upd["keyframes"] = {"volume": keys}
+        r = self._soft(f"sound set {it['id']}", _with(call, "edit_item"), {"updates": [upd]})
+        if r.ok:
+            return None
+        # a full-length item left on the timeline would make the video longer: take it off again
+        rr = self._soft(f"sound remove {it['id']}", _with(call, "remove_item"), {"itemId": item})
+        return (f"không đặt được độ dài/âm lượng ({r.error})"
+                + ("" if rr.ok else f"; XOÁ LẠI CŨNG LỖI, video có thể dài hơn timeline: {rr.error}"))
+
     def _place_logo(self, rep: BuildReport, total: int, pid: str, canvas: tuple[int, int], fps: int,
                     timeline_frames: int) -> str | None:
         """import_asset (image) -> edit_track create (new video track above V1) -> edit_item add

@@ -43,7 +43,7 @@ class FakeOcc:
             elif "import_folder" in args:
                 data = {"applied": True, "ops": [{"result": {"ok": True, "imported": [
                     {"id": f"asset-{p.name}", "name": p.name} for p in sorted(self.media.iterdir())]}}]}
-            elif "edit_item" in args and tool_args.get("adds", [{}])[0].get("type") in ("video", "image"):
+            elif "edit_item" in args and tool_args.get("adds", [{}])[0].get("type") in ("video", "image", "audio"):
                 add = tool_args["adds"][0]
                 if add["type"] == "video":
                     self.end_frame = max(self.end_frame, add["fromFrame"] + add["sourceDurationInFrames"])
@@ -127,7 +127,7 @@ def test_build_runs_the_sequence(setup):
     labels = [r.label for r in occ.history]
     assert labels == ["project new", "import_folder", "clip 1 gym.mp4", "clip 2 sunset.mp4",
                       "clip 3 gym.mp4", "effect clip 1", "effect clip 2", "effect clip 3",
-                      "transition tr-flash", "fade in", "fade out", "render"]
+                      "transition tr-flash", "fade in", "fade out", "mute clips", "render"]
     assert occ.history[0].argv[-4:] == ["--size", "1080x1920", "--fps", "30"]
     adds = [r.tool_args["adds"][0] for r in occ.history[2:5]]
     assert [(a["fromFrame"], a["sourceStartFrame"], a["sourceDurationInFrames"]) for a in adds] == \
@@ -139,7 +139,9 @@ def test_build_runs_the_sequence(setup):
     assert (tr["outgoingItemId"], tr["incomingItemId"], tr["durationInFrames"]) == ("item3", "item4", 6)
     assert occ.history[9].tool_args["updates"][0] == {"type": "video", "itemId": "item3", "fadeInSeconds": 0.5}
     assert occ.history[10].tool_args["updates"][0]["itemId"] == "item5"
-    assert occ.history[11].argv[-2:] == ["--bitrate", "10000000"]       # default 10 Mbps
+    assert occ.history[11].tool_args == {"updates": [{"type": "video", "itemId": i, "volume": 0}
+                                                    for i in ("item3", "item4", "item5")]}   # audio.keep_source off
+    assert occ.history[12].argv[-2:] == ["--bitrate", "10000000"]       # default 10 Mbps
 
 
 def test_one_failed_item_is_skipped_and_recorded(setup):

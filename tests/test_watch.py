@@ -78,13 +78,14 @@ def setup_only(argv=(), provider=None):
 # ---------------------------------------------------------------- setup
 
 def test_first_run_asks_all_three_and_saves_on_yes(ws, monkeypatch, capsys):
-    stdin(monkeypatch, f"{ws['footage']}\n{ws['scripts']}\n{ws['output']}\n\n")
+    stdin(monkeypatch, f"{ws['footage']}\n{ws['scripts']}\n{ws['output']}\n\n\n")
     assert setup_only() == 0
     out = capsys.readouterr().out
     for i, label in enumerate(("Thư mục video nguồn", "Thư mục kịch bản", "Thư mục xuất video"), 1):
         assert f"{i}. {label}: " in out                     # no [default] on a first run
+    assert "4. Thư mục âm thanh (nhạc nền, tiếng động, lồng tiếng; Enter = không dùng): " in out
     assert "Lưu lại cho lần sau? [Y/n]" in out
-    saved = yamlio.load((ws["root"] / "videoauto.local.yaml").read_text(encoding="utf-8"))
+    saved =yamlio.load((ws["root"] / "videoauto.local.yaml").read_text(encoding="utf-8"))
     assert saved == {"footage_dir": str(ws["footage"]), "scripts_dir": str(ws["scripts"]),
                      "output_dir": str(ws["output"])}
     assert ws["output"].is_dir()                             # created
@@ -92,7 +93,7 @@ def test_first_run_asks_all_three_and_saves_on_yes(ws, monkeypatch, capsys):
         assert (ws["work"] / d).is_dir()
 
     # second run: the saved values are offered and Enter accepts each of them
-    stdin(monkeypatch, "\n\n\n\n")
+    stdin(monkeypatch, "\n\n\n\n\n")
     assert setup_only() == 0
     out = capsys.readouterr().out
     assert f"1. Thư mục video nguồn [{ws['footage']}]: " in out
@@ -109,11 +110,11 @@ def test_first_run_asks_all_three_and_saves_on_yes(ws, monkeypatch, capsys):
 
 
 def test_typing_a_new_path_replaces_the_saved_one_and_no_keeps_file(ws, monkeypatch, capsys):
-    stdin(monkeypatch, f"{ws['footage']}\n{ws['scripts']}\n{ws['output']}\ny\n")
+    stdin(monkeypatch, f"{ws['footage']}\n{ws['scripts']}\n{ws['output']}\n\ny\n")
     assert setup_only() == 0
     other = ws["root"] / "kich-ban-2"
     other.mkdir()
-    stdin(monkeypatch, f"\n{other}\n\nn\n")
+    stdin(monkeypatch, f"\n{other}\n\n\nn\n")
     assert setup_only() == 0
     assert "Không lưu" in capsys.readouterr().out
     saved = yamlio.load((ws["root"] / "videoauto.local.yaml").read_text(encoding="utf-8"))
@@ -136,6 +137,7 @@ def test_bad_paths_are_reasked_and_quotes_and_trailing_backslash_stripped(ws, mo
         "y",
         str(ws["footage"]),                            # output == footage
         f'"{ws["output"]}\\"',
+        "",                                            # no audio folder (optional)
         "n",
     ]
     stdin(monkeypatch, "\n".join(answers) + "\n")
@@ -183,7 +185,7 @@ def test_first_run_asks_the_folders_before_the_environment_check(ws, monkeypatch
     missing. (Before, the check ran first, failed on sample values, and the user never saw a
     question.)"""
     (ws["root"] / "catalogue.json").unlink()
-    stdin(monkeypatch, f"{ws['footage']}\n{ws['scripts']}\n{ws['output']}\n\n")
+    stdin(monkeypatch, f"{ws['footage']}\n{ws['scripts']}\n{ws['output']}\n\n\n")
     assert setup_only() == 2
     cap = capsys.readouterr()
     assert "Thư mục video nguồn" in cap.out and "catalogue" in cap.err
@@ -191,11 +193,11 @@ def test_first_run_asks_the_folders_before_the_environment_check(ws, monkeypatch
 
 
 def test_missing_prerequisite_with_saved_folders_exits_before_any_question(ws, monkeypatch, capsys):
-    stdin(monkeypatch, f"{ws['footage']}\n{ws['scripts']}\n{ws['output']}\n\n")
+    stdin(monkeypatch, f"{ws['footage']}\n{ws['scripts']}\n{ws['output']}\n\n\n")
     assert setup_only() == 0                                          # folders saved
     capsys.readouterr()
     (ws["root"] / "catalogue.json").unlink()
-    stdin(monkeypatch, "\n\n\n\n")
+    stdin(monkeypatch, "\n\n\n\n\n")
     assert setup_only() == 2
     cap = capsys.readouterr()
     assert "catalogue" in cap.err and "Thư mục video nguồn" not in cap.out

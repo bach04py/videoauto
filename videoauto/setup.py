@@ -455,13 +455,17 @@ def ensure_brand(root: Path) -> Path:
 
 def ensure_paths(args, interactive: bool) -> dict[str, Path]:
     from . import watch
-    given = {"footage": args.footage, "scripts": args.scripts, "output": args.output}
+    given = {"footage": args.footage, "scripts": args.scripts, "output": args.output,
+             "audio": getattr(args, "audio", None)}
     if any(given.values()):
-        missing = [watch.KEYS[k] for k, v in given.items() if v is None]
+        missing = [watch.KEYS[k] for k, v in given.items() if v is None and k not in watch.OPTIONAL]
         if missing:
             raise SetupFailed("Truyền đủ cả ba thư mục: --footage, --scripts, --output.")
         got: dict[str, Path] = {}
         for key, _ in watch.QUESTIONS:
+            if given[key] is None:              # the optional audio folder
+                got[key] = None
+                continue
             p = watch._resolve(watch.clean_path(str(given[key])))
             if key == "scripts":
                 p.mkdir(parents=True, exist_ok=True)
@@ -481,7 +485,7 @@ def ensure_paths(args, interactive: bool) -> dict[str, Path]:
         ok(f"dùng thư mục đã lưu trong {watch.local_file()}")
         return got
     saved = watch.load_saved()
-    print("  Ba thư mục (Enter = giữ giá trị trong ngoặc vuông; có thể kéo thả thư mục vào đây):")
+    print("  Các thư mục (Enter = giữ giá trị trong ngoặc vuông; có thể kéo thả thư mục vào đây):")
     try:
         got = watch.ask_paths(saved)
     except watch.SetupExit as e:
@@ -558,6 +562,7 @@ def main(argv: list[str] | None = None, run: Run = _run, occ=None, ask=None) -> 
     from .cli import setup_io
     ap = argparse.ArgumentParser(prog="python -m videoauto.setup",
                                  description="Cài đặt videoauto trên máy mới, kết thúc bằng một lần dựng thật.")
+    ap.add_argument("--audio", type=Path, help="thư mục âm thanh: nhạc, tiếng động, lồng tiếng (tuỳ chọn)")
     ap.add_argument("--no-prompt", action="store_true", help="không hỏi gì (máy không có người ngồi)")
     ap.add_argument("--footage", type=Path, help="thư mục video nguồn (không hỏi)")
     ap.add_argument("--scripts", type=Path, help="thư mục kịch bản (không hỏi)")

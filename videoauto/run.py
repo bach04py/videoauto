@@ -31,6 +31,8 @@ def main(argv: list[str] | None = None, provider=None, occ=None) -> int:
     ap.add_argument("folder", type=Path, nargs="?", default=None,
                     help="thư mục video thô (mặc định: footage_dir trong config.yaml)")
     ap.add_argument("--footage", type=Path, default=None, help="như folder: ghi đè footage_dir")
+    ap.add_argument("--audio", type=Path, default=None,
+                    help="thư mục âm thanh: nhạc, tiếng động, lồng tiếng (ghi đè audio_dir trong config.yaml)")
     ap.add_argument("--script", type=Path, default=None,
                     help="tệp kịch bản cần theo (ghi đè script_file trong config.yaml)")
     ap.add_argument("--out", type=Path, default=Path("output"), help="thư mục kết quả (mặc định output/)")
@@ -75,6 +77,14 @@ def _run(args, provider, occ) -> int:
                      "hoặc truyền đúng thư mục.")
     else:
         pcfg.footage_dir = folder = folder.resolve()
+    if args.audio is not None:
+        if args.audio.is_dir():
+            pcfg.audio_dir = args.audio.resolve()
+        else:
+            problems.add(f"Thư mục âm thanh '{args.audio}' không tồn tại (--audio).")
+    elif pcfg.audio_dir is not None and not pcfg.audio_dir.is_dir():
+        problems.add(f"audio_dir = '{pcfg.audio_dir}' trong config.yaml không tồn tại. Sửa đường dẫn, hoặc xoá "
+                     "dòng audio_dir nếu không dùng nhạc/tiếng động/lồng tiếng.")
     script, script_ok = "", True
     if args.script is not None:
         if args.script.is_file():
@@ -184,6 +194,13 @@ def run_pipeline(pcfg, vcfg, provider, occ, sources, index_dir: Path, plan_path:
         log.warning("bỏ qua %s: %s", path.name, msg)
     if not rep.written and not rep.cache_hits:
         raise UserError("Không lập chỉ mục được tệp nào, nên không thể lập kế hoạch. Xem các lỗi ở trên.")
+    if pcfg.audio_dir is not None:
+        from .soundtrack import index_library
+        lib = index_library(pcfg.audio_dir, index_dir)
+        log.info("âm thanh: %d tệp trong %s (chỉ đọc được TÊN tệp, độ dài, nhịp)", len(lib.sounds), pcfg.audio_dir)
+        for msg in lib.problems:
+            log.warning("cảnh báo: %s", msg)
+    log.info("tiếng gốc của clip: %s", "giữ (audio.keep_source)" if pcfg.audio.keep_source else "tắt")
 
     # ---- 2. plan
     stage("plan", 2, f"Lập kế hoạch dựng → {plan_path}")

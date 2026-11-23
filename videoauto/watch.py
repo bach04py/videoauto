@@ -1,7 +1,7 @@
 """CLI: python -m videoauto.watch
 
-Start once from a terminal: it checks the prerequisites, asks for three folders (footage, scripts,
-output), then keeps running and builds one video for every new script (.txt) dropped into the
+Start once from a terminal: it checks the prerequisites, asks for the folders (footage, scripts,
+output, and optionally the audio folder), then keeps running and builds one video for every new script (.txt) dropped into the
 scripts folder. Footage is a standing library: it is indexed once (cached) and reused.
 
 Inside the output folder, next to the videos, it keeps:
@@ -48,8 +48,11 @@ QUESTIONS = (
     ("footage", "Thư mục video nguồn"),
     ("scripts", "Thư mục kịch bản"),
     ("output", "Thư mục xuất video"),
+    ("audio", "Thư mục âm thanh"),
 )
-KEYS = {"footage": "footage_dir", "scripts": "scripts_dir", "output": "output_dir"}
+OPTIONAL = {"audio"}                  # Enter with nothing saved = not used; '-' forgets a saved one
+KEYS = {"footage": "footage_dir", "scripts": "scripts_dir", "output": "output_dir", "audio": "audio_dir"}
+HELP = {"audio": "nhạc nền, tiếng động, lồng tiếng; Enter = không dùng"}
 HINT = "[S] sửa phong cách   [P] xem đường dẫn   [Q] thoát"
 STAGE_VI = {"read": "đọc kịch bản", "index": "lập chỉ mục video nguồn", "plan": "lập kế hoạch dựng",
             "build": "dựng video bằng OpenChatCut", "": "chuẩn bị"}
@@ -192,6 +195,19 @@ def check_output(p: Path, footage: Path, scripts: Path) -> str | None:
     return None
 
 
+def check_audio(p: Path, got: dict[str, Path]) -> str | None:
+    if not p.exists():
+        return f"Thư mục '{p}' không tồn tại."
+    if not p.is_dir():
+        return f"'{p}' là một tệp, không phải thư mục."
+    out = got.get("output")
+    if out is not None and (_same(p, out) or _inside(p, work_root(out))):
+        return "Thư mục âm thanh không được nằm trong thư mục xuất video."
+    if got.get("scripts") is not None and _same(p, got["scripts"]):
+        return "Thư mục âm thanh phải khác thư mục kịch bản."
+    return None
+
+
 def ensure_output(p: Path) -> str | None:
     """Create the output folder if needed and prove it is writable."""
     try:
@@ -227,7 +243,7 @@ def load_saved() -> dict[str, str]:
 def save(paths: dict[str, Path]) -> Path:
     from . import yamlio
     f = local_file()
-    data = {KEYS[k]: str(paths[k]) for k, _ in QUESTIONS}
+    data = {KEYS[k]: str(paths[k]) for k, _ in QUESTIONS if paths.get(k) is not None}
     text = ("# Đường dẫn của python -m videoauto.watch trên máy này (không đưa lên git).\n"
             "# Xoá: python -m videoauto.watch --reset\n"
             + yamlio.dump(data))
@@ -263,9 +279,13 @@ def ask_paths(saved: dict[str, str]) -> dict[str, Path]:
     got: dict[str, Path] = {}
     for i, (key, label) in enumerate(QUESTIONS, 1):
         default = saved.get(key)
-        prompt = f"{i}. {label}" + (f" [{default}]" if default else "") + ": "
+        hint = f" ({HELP[key]}{', - = bỏ' if default else ''})" if key in HELP else ""
+        prompt = f"{i}. {label}{hint}" + (f" [{default}]" if default else "") + ": "
         while True:
             answer = clean_path(_ask(prompt))
+            if key in OPTIONAL and (answer == "-" or (not answer and not default)):
+                got[key] = None
+                break
             if not answer:
                 if not default:
                     print("  Chưa nhập đường dẫn. Dán hoặc kéo thả thư mục vào đây rồi nhấn Enter.")
@@ -284,6 +304,8 @@ def ask_paths(saved: dict[str, str]) -> dict[str, Path]:
 def _validate_one(key: str, p: Path, got: dict[str, Path], interactive: bool) -> str | None:
     if key == "footage":
         return check_footage(p)
+    if key == "audio":
+        return check_audio(p, got)
     if key == "scripts":
         err = check_scripts(p, got["footage"])
         if err:
@@ -304,7 +326,7 @@ def _validate_one(key: str, p: Path, got: dict[str, Path], interactive: bool) ->
 def print_summary(paths: dict[str, Path]) -> None:
     print("Tóm tắt:")
     for key, label in QUESTIONS:
-        print(f"  {label + ':':24} {paths[key]}")
+        print(f"  {label + ':':24} {paths.get(key) or '(không dùng)'}")
     print(f"  Trong thư mục xuất còn có: {', '.join(WORK_DIRS)}")
 
 
@@ -327,6 +349,9 @@ def _saved_paths_or_exit(saved: dict[str, str]) -> dict[str, Path]:
     got: dict[str, Path] = {}
     for key, label in QUESTIONS:
         raw = clean_path(saved.get(key, ""))
+        if not raw and key in OPTIONAL:
+            got[key] = None
+            continue
         if not raw:
             raise SetupExit(f"Lỗi: chưa lưu '{label}' trong {LOCAL_FILE}. {hint}")
         p = _resolve(raw)
@@ -452,6 +477,7 @@ class Watcher:
     def __init__(self, paths: dict[str, Path], env: Env, settle: float = SETTLE_SECONDS,
                  poll: float = POLL_SECONDS):
         self.footage, self.scripts, self.output = paths["footage"], paths["scripts"], paths["output"]
+        self.audio = paths.get("audio")         # None: audio_dir of config.yaml, if any
         root = work_root(self.output)
         self.processing, self.done, self.failed = root / "processing", root / "done", root / "failed"
         self.index_dir, self.logs = root / ".index", root / ".logs"
@@ -631,6 +657,8 @@ class Watcher:
             from .planner.catalogue import Catalogue
             check_text_overlays(pcfg, Catalogue.load(pcfg.catalogue), text)   # before indexing, not after render
             pcfg.footage_dir, pcfg.script_file = self.footage, script
+            if self.audio is not None:
+                pcfg.audio_dir = self.audio
             if stem != script.stem:
                 say(f"  {script.stem}.mp4 đã có: video mới đặt tên {video.name} (không ghi đè)")
             sources = collect(self.footage, self.index_dir)
@@ -795,7 +823,7 @@ class Watcher:
     def show_paths(self) -> None:
         lines = ["Đang dùng:"]
         for key, label in QUESTIONS:
-            lines.append(f"  {label + ':':24} {getattr(self, key)}")
+            lines.append(f"  {label + ':':24} {getattr(self, key) or '(không dùng)'}")
         lines.append(f"  {'Cấu hình:':24} {self.env.pcfg.path}")
         lines.append(f"  Trong thư mục xuất còn có: {', '.join(WORK_DIRS)}")
         console.emit("\n".join(lines))

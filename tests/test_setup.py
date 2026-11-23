@@ -318,7 +318,8 @@ def test_no_prompt_without_saved_or_given_folders_names_the_flags(machine, capsy
 def test_interactive_setup_asks_the_three_folders(machine, monkeypatch, capsys):
     root, folders = machine
     (root / "catalogue.json").write_text(json.dumps(CATALOGUE), encoding="utf-8")
-    answers = iter([str(folders["footage"]), str(folders["scripts"]), "y", str(folders["output"])])
+    answers = iter([str(folders["footage"]), str(folders["scripts"]), "y", str(folders["output"]),
+                    ""])                                     # no audio folder (optional)
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     occ = FakeOcc(folders["output"] / ".setup-check" / "footage")
     assert su.main([], occ=occ, ask=lambda p: "y") == 0

@@ -31,6 +31,7 @@ class Material:
     indexes: dict[str, dict[str, Any]] = field(default_factory=dict)   # file name -> M1 index
     warnings: list[str] = field(default_factory=list)
     index_dir: Path | None = None
+    sounds: Any = None                    # soundtrack.Library of audio_dir (None: no audio folder)
 
     def usable(self) -> list[tuple[str, dict]]:
         return [(f, s) for f, ix in self.indexes.items() for s in ix["shots"]
@@ -196,6 +197,9 @@ def build_prompt(cfg: ProjectConfig, material: Material, cat: Catalogue) -> str:
                       "   hide it under a transition.")
 
     overlay_block, overlay_rule = _overlay_prompt(cfg, cat, ov.script_text_lines(script))
+    from .. import soundtrack
+    sound_block, sound_rule = soundtrack.prompt_block(cfg, material.sounds or soundtrack.Library(),
+                                                      soundtrack.requests(script))
 
     return f"""You are planning a short video edit from raw footage. Only the text index below is
 available; you cannot see the footage. Reply with ONE JSON object and nothing else.
@@ -231,14 +235,14 @@ LUTS (id | look and when it suits | params)
 {_effects_block(fx)}TRANSITIONS (id | energy | look; durations in frames at {b.fps} fps, 4-12 typical, under half of
 the shorter neighbouring clip. The renderer centres a transition on its cut.)
 {chr(10).join(trans)}
-{overlay_block}
+{overlay_block}{sound_block}
 REPLY FORMAT
 {{"grade": {{"source": "script | style | content", "reason": "<Vietnamese: why these looks, from what>"}},
  "clips": [{{"src": "<file>", "shot": "s01", "in": 0.0, "out": 3.5,
             "look": {{"id": "<lut id>", "params": {{"intensity": 0.8}}}},
             "effects": [{{"id": "<effect id>", "params": {{"amount": 0.3}}}}]}}],
  "transitions": [{{"after_clip": 1, "id": "<transition id>", "frames": 8}}],
- "fades": {{"in": 0.5, "out": 0.8}},{overlay_rule}
+ "fades": {{"in": 0.5, "out": 0.8}},{overlay_rule}{sound_rule}
  "confidence": 0.0-1.0,
  {script_rule}
  "warnings": ["<Vietnamese, optional>"]}}
@@ -499,6 +503,11 @@ def assemble(reply: dict, cfg: ProjectConfig, material: Material, cat: Catalogue
     validate_plan(plan, cat, shots, cfg.brand)
 
     total = sum(c["out"] - c["in"] for c in plan["clips"])
+    from .. import soundtrack
+    from .validate import clip_frames
+    timeline = sum(clip_frames(c, b.fps) for c in plan["clips"]) / b.fps
+    plan["audio"] = soundtrack.assemble(reply, cfg, material.sounds or soundtrack.Library(),
+                                        soundtrack.requests(cfg.script_text()), timeline, warn)
     same = monotony([c["out"] - c["in"] for c in plan["clips"]])
     if same:
         warn.append(same)
@@ -624,6 +633,9 @@ def make_plan(cfg: ProjectConfig, index_dir: Path, provider: VisionProvider) -> 
         cfg = dataclasses.replace(cfg, brief=dataclasses.replace(cfg.brief, duration=secs))
     cat = Catalogue.load(cfg.catalogue)
     material = load_material(index_dir, cfg.footage_dir)
+    from .. import soundtrack
+    material.sounds = soundtrack.index_library(cfg.audio_dir, index_dir)
+    material.warnings.extend(material.sounds.problems)
     b = cfg.brief
     if not material.indexes:
         return _finish(_reject(b, "Không có chỉ mục video hợp lệ nào. Chạy M1 trên thư mục video trước "

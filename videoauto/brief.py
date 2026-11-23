@@ -73,6 +73,19 @@ class Style:
         return self.variety or DEFAULT_VARIETY
 
 
+@dataclass
+class AudioConfig:
+    """config.yaml `audio:` (README, Sound). Volumes are occ's 0-1 clip volume."""
+    keep_source: bool = False          # the clips' own sound; off by default
+    music: str = "auto"                # auto | "" (none) | a description | a file in audio_dir
+    music_volume: float = 0.6
+    duck_volume: float = 0.15          # music volume while a voice-over plays
+    voice_volume: float = 1.0
+    sfx_volume: float = 1.0
+    music_fade_in: float = 1.0         # seconds
+    music_fade_out: float = 1.5
+
+
 LOGO_POSITIONS = ("top-left", "top-right", "bottom-left", "bottom-right")
 LOGO_MODES = ("always", "end")
 LOGO_END_SECONDS = 3.0
@@ -111,6 +124,8 @@ class ProjectConfig:
     script_file: Path | None = None
     style: Style = field(default_factory=Style)
     whisper: dict = field(default_factory=dict)     # config.yaml `whisper:` (speech recognition)
+    audio_dir: Path | None = None                    # music, sound effects, voice-over files
+    audio: AudioConfig = field(default_factory=AudioConfig)
 
     def script_text(self) -> str:
         """The user's script, or "" when script_file is unset, missing or empty."""
@@ -219,7 +234,39 @@ def load_project_config(path: Path | None = None, problems: list[str] | None = N
                          brand=_brand(base, raw.get("brand"), problems),
                          script_file=_rel(base, raw.get("script_file")),
                          style=parse_style(raw.get("style")),
-                         whisper=parse_whisper(raw.get("whisper")))
+                         whisper=parse_whisper(raw.get("whisper")),
+                         audio_dir=_rel(base, raw.get("audio_dir")),
+                         audio=parse_audio(raw.get("audio")))
+
+
+def parse_audio(raw) -> AudioConfig:
+    if raw is None:
+        return AudioConfig()
+    if not isinstance(raw, dict):
+        raise UserError("audio trong config.yaml phải là một bảng khoá: giá trị, ví dụ `keep_source: false`.")
+    out = AudioConfig()
+    ks = raw.get("keep_source", False)
+    if not isinstance(ks, bool):
+        if str(ks).strip().lower() not in ("on", "off", "true", "false", "yes", "no"):
+            raise UserError(f"audio.keep_source = {ks!r} không hợp lệ: true (giữ tiếng gốc của clip) hoặc false "
+                            "(tắt, mặc định).")
+        ks = str(ks).strip().lower() in ("on", "true", "yes")
+    out.keep_source = ks
+    if "music" in raw:
+        out.music = " ".join(str(raw["music"] if raw["music"] is not None else "").split())
+    limits = {"music_volume": (0, 1), "duck_volume": (0, 1), "voice_volume": (0, 1), "sfx_volume": (0, 1),
+              "music_fade_in": (0, 10), "music_fade_out": (0, 10)}
+    for key, (lo, hi) in limits.items():
+        if key not in raw:
+            continue
+        try:
+            v = float(raw[key])
+        except (TypeError, ValueError):
+            v = float("nan")
+        if not lo <= v <= hi:
+            raise UserError(f"audio.{key} = {raw[key]!r} không hợp lệ: phải là số trong khoảng {lo}–{hi}.")
+        setattr(out, key, v)
+    return out
 
 
 def parse_whisper(raw) -> dict:

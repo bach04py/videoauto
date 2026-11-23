@@ -53,7 +53,7 @@ def test_clean_machine_watcher_asks_first_then_reports_everything(clean_machine,
     """Fresh clone, committed config.yaml, no local file: the three questions appear, the answers
     are saved, and only then the check runs and lists every problem in one message."""
     scripts, out = tmp_path / "kb", tmp_path / "xuat"
-    monkeypatch.setattr(sys, "stdin", TTY(f"{synth_media}\n{scripts}\n\n{out}\n\n"))
+    monkeypatch.setattr(sys, "stdin", TTY(f"{synth_media}\n{scripts}\n\n{out}\n\n\n"))
     code = watch.main([], provider=FakeProvider(), stop=stopped())
     cap = capsys.readouterr()
     assert code == 2

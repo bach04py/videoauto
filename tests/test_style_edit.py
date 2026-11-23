@@ -47,7 +47,7 @@ openchatcut:
 """
 
 NEW = {"context": "Phòng tập 24h ở Thủ Dầu Một.\nDành cho sinh viên và dân văn phòng.",
-       "tone": "mạnh mẽ, năng động", "pace": "fast", "prefer_luts": [LUT["assetId"]]}
+       "tone": "mạnh mẽ, năng động", "pace": "fast", "prefer_luts": [LUT["assetId"]], "variety": "high"}
 
 
 def comments(text: str) -> list[str]:
@@ -68,7 +68,7 @@ def conf(tmp_path) -> Path:
     return p
 
 
-def test_save_keeps_every_comment_and_changes_only_the_four_values(conf):
+def test_save_keeps_every_comment_and_changes_only_the_five_values(conf):
     snap = se.snapshot(conf, conf.parent / "catalogue.json")
     assert snap.values["context"].startswith("Chuỗi phòng tập")
     se.save(snap, NEW)
@@ -76,7 +76,7 @@ def test_save_keeps_every_comment_and_changes_only_the_four_values(conf):
     assert comments(after) == comments(COMMENTED)                # all of them, same order
     assert "CHANGE: folder with the raw clips" in after and "CHANGE if OpenChatCut" in after
     assert se.values_of(se._load(conf.read_bytes())) == NEW
-    # every line that is not one of the four values is byte-identical
+    # every line that is not one of the five values is byte-identical
     edited = ("    Chuỗi", "    Giọng", "  tone:", "  pace:", "  prefer_luts:")
     keep = [ln for ln in COMMENTED.splitlines() if not ln.startswith(edited)]
     assert [ln for ln in after.splitlines() if ln in keep] == keep
@@ -84,8 +84,11 @@ def test_save_keeps_every_comment_and_changes_only_the_four_values(conf):
     assert '  tone: "mạnh mẽ, năng động"         # one line\n' in after
     assert '  pace: "fast"                       # fast | medium | calm\n' in after
     assert f"  prefer_luts: [{LUT['assetId']}]" in after
+    assert "  variety: high\n" in after                          # added under style, after prefer_luts
+    assert after.index("prefer_luts:") < after.index("variety:") < after.index("catalogue:")
     cfg = load_project_config(conf)                              # what the next build reads
     assert cfg.style.tone == "mạnh mẽ, năng động" and cfg.style.pace == "fast"
+    assert cfg.style.variety == "high"
     assert cfg.brand.context == NEW["context"]
 
 
@@ -174,12 +177,13 @@ def scripted(*answers):
 
 
 def test_enter_everywhere_keeps_everything(conf):
-    ask, asked = scripted("", "", "", "")
+    ask, asked = scripted("", "", "", "", "")
     out = []
     assert se.edit(se.snapshot(conf), ask, out.append) is None
     assert "Không có gì thay đổi." in out
     assert any("Chuỗi phòng tập" in ln for ln in out)              # the current value is shown
     assert asked[1].startswith("2. tone") and asked[2].startswith("3. pace (fast | medium | calm) [(trống)]")
+    assert asked[4].startswith("5. variety") and asked[4].endswith("[(trống)]: ")
 
 
 def test_editor_multiline_context_validation_and_summary(conf):
@@ -187,19 +191,23 @@ def test_editor_multiline_context_validation_and_summary(conf):
         "Phòng tập 24h ở Thủ Dầu Một.", "", "Dành cho sinh viên.", ".",       # context, ends with "."
         "  mạnh mẽ,   năng động ",                                            # tone (spaces folded)
         "nhanh", "FAST",                                                      # pace: rejected, then ok
-        "builtin:nope", f"{LUT['assetId']} , {LUT['assetId']}")               # luts: rejected, then ok
+        "builtin:nope", f"{LUT['assetId']} , {LUT['assetId']}",               # luts: rejected, then ok
+        "lắm", "Nhiều")                                                       # variety: rejected, then ok
     out = []
     new = se.edit(se.snapshot(conf, conf.parent / "catalogue.json"), ask, out.append)
     assert new == {"context": "Phòng tập 24h ở Thủ Dầu Một.\n\nDành cho sinh viên.",
-                   "tone": "mạnh mẽ, năng động", "pace": "fast", "prefer_luts": [LUT["assetId"]]}
+                   "tone": "mạnh mẽ, năng động", "pace": "fast", "prefer_luts": [LUT["assetId"]],
+                   "variety": "high"}
     assert "   Chỉ nhận: fast, medium, calm." in out
+    assert "   Chỉ nhận: ít, vừa, nhiều (hoặc low, medium, high)." in out
+    assert " *5. variety: nhiều (high)" in out
     assert "   Không có trong catalogue.json: builtin:nope" in out
     assert any(ln.startswith(" *2. tone: mạnh mẽ") for ln in out)        # changed fields are marked
 
 
 def test_dash_clears(conf):
     conf.write_text(COMMENTED.replace('tone: ""', 'tone: "êm"'), encoding="utf-8")
-    ask, _ = scripted("-", "-", "", "")
+    ask, _ = scripted("-", "-", "", "", "")
     new = se.edit(se.snapshot(conf), ask, lambda s: None)
     assert new["context"] == "" and new["tone"] == ""
     se.save(se.snapshot(conf), new)
@@ -215,6 +223,11 @@ def test_style_parsing():
     assert (st.tone, st.pace, st.prefer_luts) == ("a b", "calm", ["x", "y"])
     with pytest.raises(UserError, match="style.pace"):
         parse_style({"pace": "slow"})
+    assert parse_style({"tone": "x"}).variety_level == "medium"           # not set: medium
+    assert [parse_style({"variety": v}).variety for v in ("ít", "Vừa", "NHIỀU", "high")] == \
+        ["low", "medium", "high", "high"]
+    with pytest.raises(UserError, match="style.variety"):
+        parse_style({"variety": "tối đa"})
 
 
 def test_style_goes_into_the_prompt_and_unknown_luts_are_dropped(conf):
@@ -225,6 +238,7 @@ def test_style_goes_into_the_prompt_and_unknown_luts_are_dropped(conf):
     assert block.startswith("STYLE")
     assert "- tone: mạnh mẽ, năng động" in block and "- pace: fast:" in block
     assert LUT["assetId"] in block and "builtin:nope" not in block
+    assert "- variety: high" in block
 
 
 def test_no_style_no_block(conf):

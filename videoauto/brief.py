@@ -61,10 +61,16 @@ class Style:
     tone: str = ""                     # one line, free text
     pace: str = ""                     # "" (not set) | fast | medium | calm
     prefer_luts: list[str] = field(default_factory=list)   # LUT ids from catalogue.json
+    variety: str = ""                  # "" (not set: medium) | low | medium | high (planner/looks.py)
 
     @property
     def is_set(self) -> bool:
-        return bool(self.tone or self.pace or self.prefer_luts)
+        return bool(self.tone or self.pace or self.prefer_luts or self.variety)
+
+    @property
+    def variety_level(self) -> str:
+        from .planner.looks import DEFAULT_VARIETY
+        return self.variety or DEFAULT_VARIETY
 
 
 LOGO_POSITIONS = ("top-left", "top-right", "bottom-left", "bottom-right")
@@ -267,7 +273,7 @@ def parse_style(raw) -> Style:
     if not raw:
         return Style()
     if not isinstance(raw, dict):
-        raise UserError("style trong config.yaml phải là một bảng khoá: giá trị (tone, pace, prefer_luts).")
+        raise UserError("style trong config.yaml phải là một bảng khoá: giá trị (tone, pace, prefer_luts, variety).")
     tone = " ".join(str(raw.get("tone") or "").split())
     pace = str(raw.get("pace") or "").strip().lower()
     if pace and pace not in PACES:
@@ -276,7 +282,12 @@ def parse_style(raw) -> Style:
     luts = raw.get("prefer_luts")
     if luts is not None and not isinstance(luts, (list, str)):
         raise UserError("style.prefer_luts phải là danh sách id LUT, ví dụ [builtin:look-teal-orange].")
-    return Style(tone=tone, pace=pace, prefer_luts=split_luts(luts))
+    from .planner.looks import variety_setting
+    variety = variety_setting(raw.get("variety"))
+    if variety is None:
+        raise UserError(f"style.variety = {raw.get('variety')!r} không hợp lệ. Chọn low (ít), medium (vừa) "
+                        "hoặc high (nhiều), hoặc để trống (= medium).")
+    return Style(tone=tone, pace=pace, prefer_luts=split_luts(luts), variety=variety)
 
 
 def _num(section: dict, key: str, default: float, lo: float, hi: float, hint: str = "") -> float:

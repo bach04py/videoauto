@@ -36,6 +36,8 @@ style:                               # optional; steers the planner. Editable li
   tone: ""                           # one line, e.g. "mạnh mẽ, năng động" or "tươi mát, thư giãn"
   pace: ""                           # fast | medium | calm  (empty = planner decides)
   prefer_luts: []                    # LUT ids from catalogue.json, e.g. [builtin:look-teal-orange]
+  variety: medium                    # low | medium | high (ít | vừa | nhiều): how varied colour looks,
+                                     # effects, transitions and text templates are (empty = medium)
 
 catalogue: catalogue.json     # made by python -m videoauto.setup (and again whenever OpenChatCut changes)
 

@@ -1,14 +1,16 @@
 """Edit the planner's style fields in config.yaml from the watcher (key S).
 
-Four fields steer the planner:
+Five fields steer the planner:
     context      brand.context     multi-line free text: what this place is, who it is for
     tone         style.tone        one line
     pace         style.pace        fast | medium | calm
     prefer_luts  style.prefer_luts LUT ids from catalogue.json
+    variety      style.variety     low | medium | high (ít | vừa | nhiều): how varied looks,
+                                   transitions and text templates are
 
 config.yaml is hand-written and full of comments (the CHANGE markers among them), so it is
 written back with ruamel.yaml in round-trip mode: comments, key order, quoting and layout
-survive; only these four values change. The write is atomic (temp file in the same folder,
+survive; only these five values change. The write is atomic (temp file in the same folder,
 then os.replace) and the result is parsed and validated before it replaces the real file.
 """
 
@@ -23,11 +25,12 @@ from pathlib import Path
 from typing import Callable
 
 from .brief import PACES, split_luts
+from .planner.looks import VARIETIES, variety_setting
 from .errors import UserError
 
-FIELDS = ("context", "tone", "pace", "prefer_luts")
+FIELDS = ("context", "tone", "pace", "prefer_luts", "variety")
 PATHS = {"context": ("brand", "context"), "tone": ("style", "tone"), "pace": ("style", "pace"),
-         "prefer_luts": ("style", "prefer_luts")}
+         "prefer_luts": ("style", "prefer_luts"), "variety": ("style", "variety")}
 BOM = b"\xef\xbb\xbf"
 
 
@@ -92,7 +95,8 @@ def values_of(doc) -> dict:
     return {"context": str(ctx or "").strip("\n").rstrip(),
             "tone": " ".join(str(_get(doc, "style", "tone") or "").split()),
             "pace": str(_get(doc, "style", "pace") or "").strip().lower(),
-            "prefer_luts": split_luts(_get(doc, "style", "prefer_luts"))}
+            "prefer_luts": split_luts(_get(doc, "style", "prefer_luts")),
+            "variety": variety_setting(_get(doc, "style", "variety")) or ""}
 
 
 def snapshot(path: Path, catalogue: Path | None = None) -> Snapshot:
@@ -126,19 +130,20 @@ def _section(doc, name: str, after: str | None):
 
 
 def apply(doc, values: dict) -> None:
-    """Put the four values into a round-trip document, touching nothing else. Assigning to an
+    """Put the five values into a round-trip document, touching nothing else. Assigning to an
     existing key keeps its position and its end-of-line comment."""
     from ruamel.yaml.comments import CommentedSeq
     from ruamel.yaml.scalarstring import LiteralScalarString
 
     old = values_of(doc)
+    values = {**old, **values}                       # a field not given keeps its current value
     changed = {k for k in FIELDS if values[k] != old[k]}   # an unchanged field keeps its exact text
     if "context" in changed:
         brand = _section(doc, "brand", None)
         ctx = values["context"]
         # always a `|` block, like the committed file; "" stays an (empty) value of the key
         brand["context"] = LiteralScalarString(ctx.rstrip("\n") + "\n") if ctx else ""
-    if not changed & {"tone", "pace", "prefer_luts"}:
+    if not changed & {"tone", "pace", "prefer_luts", "variety"}:
         return
     style = _section(doc, "style", "brand")
     for k in ("tone", "pace"):
@@ -148,6 +153,8 @@ def apply(doc, values: dict) -> None:
         seq = CommentedSeq(values["prefer_luts"])
         seq.fa.set_flow_style()                      # prefer_luts: [a, b] on one line
         style["prefer_luts"] = seq
+    if "variety" in changed:          # only written when set: older configs keep their shape
+        style["variety"] = values["variety"]
 
 
 def render(data: bytes, values: dict) -> bytes:
@@ -164,7 +171,7 @@ def save(snap: Snapshot, values: dict, overwrite_changed: bool = False,
     """Write `values` into config.yaml atomically.
 
     Raises ChangedOnDisk when the file is no longer the one `snap` was read from, unless
-    overwrite_changed: then the four values go into the file as it is NOW (other edits made in
+    overwrite_changed: then the five values go into the file as it is NOW (other edits made in
     the meantime are kept). `validate(tmp_path)` runs on the finished temp file before it
     replaces config.yaml; if it raises, config.yaml is left untouched.
     """
@@ -172,6 +179,7 @@ def save(snap: Snapshot, values: dict, overwrite_changed: bool = False,
     current = _read(path)
     if _digest(current) != snap.digest and not overwrite_changed:
         raise ChangedOnDisk(str(path))
+    values = {**values_of(_load(current)), **values}  # a field not given keeps its current value
     new = render(current, values)
     if values_of(_load(new)) != values:              # what we wrote must read back as what we meant
         raise UserError("Không ghi được config.yaml: giá trị đọc lại không khớp (đã giữ nguyên tệp).")
@@ -200,7 +208,7 @@ def _show(value) -> str:
 
 
 def edit(snap: Snapshot, ask: Callable[[str], str], say: Callable[[str], None]) -> dict | None:
-    """Ask for the four fields. Enter keeps the current value, '-' clears it. Returns the new
+    """Ask for the five fields. Enter keeps the current value, '-' clears it. Returns the new
     values, or None when nothing changed."""
     cur = snap.values
     new = dict(cur)
@@ -254,6 +262,19 @@ def edit(snap: Snapshot, ask: Callable[[str], str], say: Callable[[str], None]) 
             new["prefer_luts"] = ids
         break
 
+    while True:
+        raw = ask(f"5. variety (mức đa dạng màu, chuyển cảnh, kiểu chữ: ít | vừa | nhiều) "
+                  f"[{_show(_variety_vi(cur['variety']))}]: ").strip()
+        if raw == "-":
+            new["variety"] = ""
+        elif raw:
+            v = variety_setting(raw)
+            if not v:
+                say("   Chỉ nhận: ít, vừa, nhiều (hoặc low, medium, high).")
+                continue
+            new["variety"] = v
+        break
+
     if new == cur:
         say("Không có gì thay đổi.")
         return None
@@ -264,6 +285,14 @@ def edit(snap: Snapshot, ask: Callable[[str], str], say: Callable[[str], None]) 
             say(f" {mark}{i}. context:")
             for ln in (new[k].splitlines() or ["(trống)"]):
                 say(f"       {ln}")
+        elif k == "variety":
+            say(f" {mark}{i}. {k}: {_show(_variety_vi(new[k]))}")
         else:
             say(f" {mark}{i}. {k}: {_show(new[k])}")
     return new
+
+
+def _variety_vi(v: str) -> str:
+    """'' -> '' (shown as trống: medium applies), else 'nhiều (high)'."""
+    names = dict(zip(VARIETIES, ("ít", "vừa", "nhiều")))
+    return f"{names[v]} ({v})" if v in names else ""

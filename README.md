@@ -195,10 +195,18 @@ thông báo lỗi đều bằng tiếng Việt và nói đúng lệnh cần ch�
 
 Khi đang chờ, cửa sổ watcher luôn hiện dòng gợi ý
 `[S] sửa phong cách   [P] xem đường dẫn   [Q] thoát`. Nhấn **S** để tự gõ lại bối cảnh (`context`),
-giọng điệu (`tone`), nhịp (`pace`: fast | medium | calm) và LUT ưu tiên (`prefer_luts`) ngay trong
-cửa sổ, không cần mở tệp; Enter = giữ giá trị cũ, `-` = xoá. Chỉ khi trả lời **Y** ở câu
+giọng điệu (`tone`), nhịp (`pace`: fast | medium | calm), LUT ưu tiên (`prefer_luts`) và mức đa dạng
+(`variety`: ít | vừa | nhiều) ngay trong cửa sổ, không cần mở tệp; Enter = giữ giá trị cũ, `-` = xoá. Chỉ khi trả lời **Y** ở câu
 "Lưu vào config.yaml?" thì mới ghi, và mọi chú thích trong `config.yaml` được giữ nguyên. Video
 đang dựng giữ phong cách cũ; phong cách mới áp dụng từ kịch bản tiếp theo.
+
+**Màu, hiệu ứng, chuyển cảnh, kiểu chữ**: mỗi clip có màu (LUT) và tham số riêng theo cảnh, không
+mặc định "cinematic". Thứ tự ưu tiên: kịch bản nói gì về màu ("tông lạnh", "phim xưa") thì theo kịch
+bản; không thì theo `style.tone` và `brand.context`; không có gì thì model chọn theo nội dung cảnh. Lý
+do chọn màu được ghi trong `plan.json` (`grade`) và in ra log. `style.variety` (ít | vừa | nhiều,
+mặc định vừa) quyết định có bao nhiêu LUT khác nhau, có thêm hiệu ứng hay không, bao nhiêu điểm cắt
+có chuyển cảnh và các dòng TEXT có dùng kiểu chữ khác nhau không. Kế hoạch dán cùng một LUT với cùng
+tham số cho mọi clip thì có cảnh báo, như khi các clip dài bằng nhau.
 
 **GPU**: `openchatcut.gpu_encode: auto` dùng bộ mã hoá phần cứng (NVENC…) khi thử mã hoá 1 giây
 thành công, nếu không thì tự dùng CPU và ghi lý do vào log. Bộ mã hoá thực sự đã dùng được ghi
@@ -231,8 +239,9 @@ validates that plan hard, and then drives the [OpenChatCut](https://github.com/0
 The main command, once installed, is `python -m videoauto.watch` (the folder watcher, below): it asks for three folders once, then turns every script
 (`.txt`) dropped into the scripts folder into a video. For a single run from the command line,
 `python -m videoauto.run` uses `footage_dir` (and optionally `script_file` and `brand`) from
-`config.yaml` (**One build from the command line**). The output is a crude first cut: picked and ordered shots, one LUT, a fade in and
-out, an optional logo, text overlays for the lines your script asks for, sometimes a transition.
+`config.yaml` (**One build from the command line**). The output is a crude first cut: picked and ordered shots, a colour look
+per clip, transitions and a few effects as much as `style.variety` asks, a fade in and out, an
+optional logo, and text overlays for the lines your script asks for.
 It is not a finished edit with subtitles or music (see **What this does not do yet**).
 It has been developed and run on **Windows 11 only**. The macOS/Linux commands below are the
 standard ones for each tool but have not been tested with videoauto.
@@ -423,6 +432,8 @@ style:                               # optional; steers the planner. Editable li
   tone: ""                           # one line, e.g. "mạnh mẽ, năng động" or "tươi mát, thư giãn"
   pace: ""                           # fast | medium | calm  (empty = planner decides)
   prefer_luts: []                    # LUT ids from catalogue.json, e.g. [builtin:look-teal-orange]
+  variety: medium                    # low | medium | high (ít | vừa | nhiều): how varied colour looks,
+                                     # effects, transitions and text templates are (empty = medium)
 
 catalogue: catalogue.json     # made by python -m videoauto.setup (and again whenever OpenChatCut changes)
 
@@ -500,7 +511,7 @@ like that; the default 0.22 suits compact marks.
 #### Style: tone, pace, preferred looks (`style`)
 
 `brand.context` says what the place is and who it is for; the `style` block says how the edit
-should feel. All four go into the **planning** prompt only, as a `STYLE` block (nothing is added
+should feel. All of them go into the **planning** prompt only, as a `STYLE` block (nothing is added
 when they are all empty):
 
 | Field | Effect on the plan |
@@ -508,12 +519,52 @@ when they are all empty):
 | `brand.context` | free text, several lines: what this place is, who the video is for |
 | `style.tone` | one line, e.g. `mạnh mẽ, năng động` or `tươi mát, thư giãn` |
 | `style.pace` | `fast` = mostly 1.5–3 s clips, quick cuts; `medium` = about 2.5–4.5 s; `calm` = 4–6 s, few cuts; empty = the planner decides |
-| `style.prefer_luts` | LUT ids from `catalogue.json`; the planner picks one of them unless none suits the footage, and then says why in a warning |
+| `style.prefer_luts` | LUT ids from `catalogue.json`; the planner picks from them unless none suits the footage, and then says why in `grade` |
+| `style.variety` | `low` / `medium` / `high` (also `ít` / `vừa` / `nhiều`; empty = `medium`): how varied colour looks, effects, transitions and text templates are (below) |
 
 The footage still comes first: style never makes the planner use a shot it would otherwise
 reject. A `prefer_luts` id that is not a LUT in `catalogue.json` stops the run at the startup
-check (`style.prefer_luts trong config.yaml có id không phải LUT…`), with a few valid ids to copy. In the watcher these four can be edited without
+check (`style.prefer_luts trong config.yaml có id không phải LUT…`), with a few valid ids to copy. In the watcher all five can be edited without
 opening the file (key **S**, **The folder watcher**).
+
+#### Colour, effects, transitions and text styles (`style.variety`)
+
+`catalogue.json` carries ids, parameter ranges and short Chinese descriptions; transitions have no
+description at all. The planner used to get a bare list and the rule "one LUT for the whole piece",
+and chose the same look every time. It now gets every item it may use with a description of what
+it looks like and when it suits a shot (`videoauto/planner/looks.py`):
+
+| | in `catalogue.json` | offered to the planner |
+|---|---|---|
+| LUTs | 16 | 14 look LUTs. The 2 camera-log conversions (S-Log3, Canon Log 3) are left out: on normal footage they wreck contrast and colour. Put one in `prefer_luts` if your footage is log, and it is offered. |
+| effects | 33 | `low` 0, `medium` 11 (subtle finishing: vignette, grain, clarity, shadows/highlights, bloom, light leak, soft focus, tilt-shift; motion: shake, motion blur, RGB split), `high` 19 (+ glitch, CRT, sepia, duotone, posterize, halftone, pixelate, edge glow). Never offered: masks, mosaic, magnifier, chroma/luma key (they need a position or a key colour in the picture), ASCII rain, mirror, kaleidoscope, fisheye, invert, colour wheels, levels, HSL (gimmicks, or tools that need to read the pixels). |
+| transitions | 16 | all 16, each tagged soft / punchy / break so it can be chosen by rhythm |
+| text templates | 20 usable in 9:16 | 7 single-line ones, by role: emphasis (keyword pop), number/offer (big number), intro/title (cover title), statement (quote card), caption (big caption), name/brand (name bar), aside (note sticker). Templates with several text slots (step list, checklist, price tag…) would show empty slots and are not offered. |
+
+Colour is chosen per clip, in this order: what the **script** says about colour or look
+(`màu tươi sáng`, `tông lạnh`, `phim xưa`, `đen trắng`…), then `style.tone`, `prefer_luts` and
+`brand.context`, then the content of the shots. The planner must say which and why: `plan.json`
+gets `"grade": {"variety", "source": "script" | "style" | "content", "reason"}`, and the run log
+prints one line such as
+`màu: look-fuji-velvia ×4, look-cool ×2; 1 hiệu ứng thêm; đa dạng: vừa; theo nội dung cảnh: …`.
+
+| `variety` | colour | effects on top | transitions | text templates |
+|---|---|---|---|---|
+| `low` (ít) | one LUT, params tuned per clip | none | only where the script changes section, at most one cut in four | one template is fine |
+| `medium` (vừa, default) | a main LUT plus a contrasting one for beats that differ | at most 1 per clip, subtle or motion | about a third to a half of the cuts | at least two templates when there are three or more lines |
+| `high` (nhiều) | 2-4 LUTs following the beats | at most 2 per clip, stylized ones allowed | most cuts, never the same one twice in a row | a template per role |
+
+The plan is checked after the model call, and each miss is a warning (and makes the plan
+`basic`, like equal clip lengths do):
+- every clip with the same LUT and the same params (`6 clip cùng một màu look-teal-orange với cùng
+  tham số [0.6, 1.15]: màu đơn điệu…`), at any variety;
+- `high` with a single LUT; `medium`/`high` with no transition on three or more cuts (unless the logo
+  forbids them); three or more TEXT lines all in one template;
+- an effect outside the level's list, or more effects on a clip than the level allows, is dropped;
+- no colour reason (`model không giải thích lý do chọn màu`).
+
+Unchanged: no transition while the logo is on screen (with `logo_mode: always` there are none at
+all, at any variety), and none over a text overlay.
 
 #### GPU encoding (`gpu_encode`)
 
@@ -914,6 +965,7 @@ blocking, and shows this hint line every time it goes idle:
   2. tone (giọng điệu, một dòng) [(trống)]: mạnh mẽ, năng động
   3. pace (fast | medium | calm) [(trống)]: fast
   4. prefer_luts (id LUT, cách nhau bằng dấu phẩy) [(trống)]: builtin:look-teal-orange
+  5. variety (mức đa dạng màu, chuyển cảnh, kiểu chữ: ít | vừa | nhiều) [vừa (medium)]: nhiều
   Giá trị mới:
    *1. context:
          Phòng tập 24h ở Thủ Dầu Một, dành cho sinh viên.
@@ -923,8 +975,9 @@ blocking, and shows this hint line every time it goes idle:
   ```
 
   Each field shows its current value; Enter keeps it and `-` clears it. `context` takes several
-  lines and ends with a line holding only a dot. A `pace` other than fast/medium/calm, or a LUT id
-  that is not in `catalogue.json`, is asked again (the available LUT ids are listed). Nothing is
+  lines and ends with a line holding only a dot. A `pace` other than fast/medium/calm, a LUT id
+  that is not in `catalogue.json` (the available LUT ids are listed), or a `variety` other than
+  ít/vừa/nhiều (low/medium/high) is asked again. Nothing is
   written unless you answer **Y** at the end.
 - **P**: show the folders and the `config.yaml` in use.
 - **Q**: quit. During a build it asks `Thoát sau khi dựng xong? [Y/n]` and exits once that build is
@@ -932,13 +985,13 @@ blocking, and shows this hint line every time it goes idle:
 
 How a save works:
 - `config.yaml` is rewritten with ruamel.yaml in round-trip mode, so every comment (the **CHANGE**
-  markers too), the key order, the quoting and the comment columns stay as they were. Only the four
-  values change. A file without a `style:` block gets one after `brand:`.
+  markers too), the key order, the quoting and the comment columns stay as they were. Only the five
+  values change (`variety` is added under `style:` the first time it is set). A file without a `style:` block gets one after `brand:`.
 - The write is atomic: the new text goes to a temporary file in the same folder, is flushed to disk
   and checked (it must load as a valid config), and only then replaces `config.yaml`. A crash or
   power cut mid-save leaves the old `config.yaml` whole, never a truncated one.
 - If `config.yaml` was saved by something else after the editor opened, the watcher says so and asks
-  `Vẫn ghi 4 giá trị này vào bản mới nhất? [y/N]` (default no). On yes, the four values go into the
+  `Vẫn ghi 5 giá trị này vào bản mới nhất? [y/N]` (default no). On yes, the five values go into the
   file as it is now, so the other person's edits are kept.
 
 When the new values apply:
@@ -1060,7 +1113,8 @@ Add `--debug` to any command for a full Python traceback.
   carries the source clips' own sound.
 - The watcher (`videoauto.watch`) has not yet been run at logon or as a service.
 - Speech transcription (Whisper) is wired in but untested on real speech.
-- Planning is minimal: shot choice and order, one LUT for the whole piece, fades, optional transitions.
+- Planning is one model call that cannot see the footage: colour, effects and transitions are chosen
+  from the shot captions, the script and the style, not from the pixels.
   Footage whose orientation differs from the target (e.g. landscape into 9:16) is cropped at the
   centre to fill the frame (`brief.fit`), not reframed around the subject.
 - The per-shot `motion` value saturates (0.83–1.00 on every shot of a real 4K gym shoot), so it

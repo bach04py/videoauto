@@ -70,7 +70,22 @@ def log_plan(plan: dict, out: Path, seconds: float) -> None:
     log.info("kế hoạch: tier %s, %d clip, %.1fs / mục tiêu %gs, %d chuyển cảnh, độ tin cậy %.2f",
              plan["tier"], len(plan["clips"]), total, plan["target"]["duration"],
              len(plan["transitions"]), plan["confidence"])
+    if plan["clips"]:
+        log.info("màu: %s", grade_summary(plan))
     log.info("model: %d lượt gọi; thời gian %.1fs; đã ghi %s", plan["model_calls"], seconds, out)
+
+
+def grade_summary(plan: dict) -> str:
+    """'look-velvia ×3, look-cool ×2; 2 hiệu ứng; mức vừa; theo kịch bản: <reason>'"""
+    from collections import Counter
+    luts = Counter(e["id"].rsplit(":", 1)[-1] for c in plan["clips"] for e in c["effects"][:1])
+    fx = sum(max(0, len(c["effects"]) - 1) for c in plan["clips"])
+    g = plan.get("grade") or {}
+    src = {"script": "theo kịch bản", "style": "theo style/brand", "content": "theo nội dung cảnh"}.get(
+        g.get("source", ""), "nguồn không rõ")
+    level = {"low": "ít", "medium": "vừa", "high": "nhiều"}.get(g.get("variety", ""), "?")
+    looks = ", ".join(f"{k} ×{v}" for k, v in luts.most_common()) or "không LUT"
+    return f"{looks}; {fx} hiệu ứng thêm; đa dạng: {level}; {src}: {g.get('reason') or '(không có lý do)'}"
 
 
 if __name__ == "__main__":

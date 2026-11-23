@@ -80,6 +80,16 @@
         }
       }
     },
+    "grade": {
+      "description": "Why the clips look the way they do: where the colour direction came from (the user script, config style, or the shots), the planner's reason in Vietnamese, and the variety level it planned for.",
+      "type": "object", "additionalProperties": false,
+      "required": ["variety", "reason"],
+      "properties": {
+        "variety": { "enum": ["low", "medium", "high"] },
+        "source": { "enum": ["script", "style", "content"] },
+        "reason": { "type": "string" }
+      }
+    },
     "text_lines": { "description": "The TEXT lines of the user script: the only text overlays may show.", "type": "array", "items": { "type": "string" } },
     "script": { "type": "string" },
     "script_source": { "description": "user = followed config script_file; planner = written by the model", "enum": ["user", "planner"] },

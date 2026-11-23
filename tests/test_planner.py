@@ -71,11 +71,15 @@ def indexed(tmp_path_factory, gym, sunset):
     return media, idx
 
 
+TEAL = "builtin:look-teal-orange"
 GOOD = {
-    "clips": [{"src": "gym.mp4", "shot": "s01", "in": 0.0, "out": 6.0},
-              {"src": "sunset.mp4", "shot": "s01", "in": 1.0, "out": 5.0},
-              {"src": "gym.mp4", "shot": "s01", "in": 8.0, "out": 13.0}],
-    "look": {"id": "builtin:look-teal-orange", "params": {"intensity": 0.8}},
+    "grade": {"source": "content", "reason": "Cảnh tập trong nhà, cần độ tương phản cho cơ bắp."},
+    "clips": [{"src": "gym.mp4", "shot": "s01", "in": 0.0, "out": 6.0,
+               "look": {"id": TEAL, "params": {"intensity": 0.8}}},
+              {"src": "sunset.mp4", "shot": "s01", "in": 1.0, "out": 5.0,
+               "look": {"id": TEAL, "params": {"intensity": 0.5}}},
+              {"src": "gym.mp4", "shot": "s01", "in": 8.0, "out": 13.0,
+               "look": {"id": TEAL, "params": {"intensity": 0.7, "contrast": 1.2}}}],
     "transitions": [{"after_clip": 1, "id": "builtin:tr-flash", "frames": 6}],
     "fades": {"in": 0.5, "out": 0.8},
     "confidence": 0.8,
@@ -98,7 +102,10 @@ def test_valid_reply_becomes_validated_plan(indexed, tmp_path):
     assert plan["tier"] == "full" and plan["warnings"] == []
     assert [(c["src"], c["in"], c["out"]) for c in plan["clips"]] == \
         [("gym.mp4", 0.0, 6.0), ("sunset.mp4", 1.0, 5.0), ("gym.mp4", 8.0, 13.0)]
-    assert all(c["effects"] == [{"id": "builtin:look-teal-orange", "params": [0.8]}] for c in plan["clips"])
+    assert [c["effects"] for c in plan["clips"]] == [[{"id": TEAL, "params": [0.8]}], [{"id": TEAL, "params": [0.5]}],
+                                                     [{"id": TEAL, "params": [0.7, 1.2]}]]
+    assert plan["grade"] == {"variety": "medium", "source": "content",
+                             "reason": "Cảnh tập trong nhà, cần độ tương phản cho cơ bắp."}
     assert plan["transitions"] == [{"at": 6.0, "id": "builtin:tr-flash", "frames": 6}]
     assert plan["fades"] == {"in": 0.5, "out": 0.8}
     assert set(plan["sources"]) == {"gym.mp4", "sunset.mp4"}
@@ -118,7 +125,8 @@ def test_invalid_parts_are_dropped_with_warnings(indexed, tmp_path):
     bad["transitions"] = [{"after_clip": 1, "id": "builtin:tr-nope", "frames": 6},
                           {"after_clip": 3, "id": "builtin:tr-flash", "frames": 6},   # next clip dropped
                           {"after_clip": 2, "id": "builtin:tr-flash", "frames": 500}]  # too long
-    bad["look"]["params"] = {"intensity": 1.5}                                # out of range
+    for c in bad["clips"][:3]:
+        c["look"] = {"id": TEAL, "params": {"intensity": 1.5}}                # out of range
     plan, _ = plan_with(indexed, tmp_path, bad)
     assert schema_errors(plan) == []
     assert len(plan["clips"]) == 3 and plan["transitions"] == []

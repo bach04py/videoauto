@@ -15,6 +15,7 @@ from ..cache import sha256_of
 from ..duration import cut_rules, monotony, shortage
 from ..errors import PlanValidationError, UserError
 from ..vision.base import ProviderTransient, VisionProvider
+from . import looks
 from . import overlays as ov
 from .catalogue import Catalogue
 from .validate import REJECTING, cut_times, schema_errors, validate_plan
@@ -142,12 +143,11 @@ def build_prompt(cfg: ProjectConfig, material: Material, cat: Catalogue) -> str:
             for seg in s["transcript"] or []:
                 lines.append(f"      speech {seg['start']:.1f}-{seg['end']:.1f}: {seg['text']}")
 
-    luts = []
-    for it in cat.of_kind("lut"):
-        ps = ", ".join(f"{p['key']} {p['min']}..{p['max']} (default {p['default']})"
-                       for p in cat.numeric_params(it["assetId"]))
-        luts.append(f"  {it['assetId']} | {it.get('description', '')[:70]} | params: {ps}")
-    trans = ", ".join(it["assetId"] for it in cat.of_kind("transition"))
+    variety = cfg.style.variety_level
+    luts = [f"  {i} | {desc} | params: {_param_ranges(cat, i)}" for i, desc in offered_luts(cfg, cat)]
+    fx = [f"  {i} | {group} | {desc} | params: {_param_ranges(cat, i)}"
+          for i, group, desc in offered_effects(cat, variety)]
+    trans = [f"  {i} | {energy} | {desc}" for i, energy, desc in offered_transitions(cat)]
     brand, script = cfg.brand, cfg.script_text()
 
     brand_block = ""
@@ -182,14 +182,18 @@ def build_prompt(cfg: ProjectConfig, material: Material, cat: Catalogue) -> str:
         script_block = ""
         script_rule = '"script": "<2-4 sentences in Vietnamese: what the edit shows, in order>",'
 
+    share = looks.TRANSITION_SHARE[variety]
     if brand.logo is None:
-        trans_rule = "5. Transitions are optional, at most one per cut; plain cuts are fine. Use only ids from the list."
+        trans_rule = (f"5. Transitions: {share}.\n   Pick each by the rhythm: soft ones between calm or continuous "
+                      "shots,\n   punchy ones into action, break ones where the script moves to a new section.\n"
+                      "   At most one per cut, ids only from the list.")
     elif brand.logo_mode == "always":
         trans_rule = ("5. NO transitions: a logo overlay is on screen for the whole video, and the renderer draws\n"
                       "   transitions on top of it, hiding it. Use plain cuts; reply \"transitions\": [].")
     else:
-        trans_rule = ("5. Transitions are optional, at most one per cut, but NONE in the last "
-                      "3 s: a logo overlay is\n   shown there and the renderer would hide it under a transition.")
+        trans_rule = (f"5. Transitions: {share}, chosen by rhythm (soft / punchy / break, see the list), at most one\n"
+                      "   per cut, but NONE in the last 3 s: a logo overlay is shown there and the renderer would\n"
+                      "   hide it under a transition.")
 
     overlay_block, overlay_rule = _overlay_prompt(cfg, cat, ov.script_text_lines(script))
 
@@ -212,20 +216,27 @@ RULES (keep it simple: this is a first, crude cut)
    Prefer shots whose orientation matches the target ({b.orientation}).
    {_fit_rule(b)}
    A "blurry" flag means clearly soft footage: use it only if nothing else fits.
-3. One LUT for the whole piece, chosen from the list below; params only from that LUT, inside its ranges.
+3. Colour: see COLOUR below. Params only from the chosen LUT/effect, inside its ranges.
+{_effect_rule(variety, bool(fx))}
 4. Fade in at the start and fade out at the end: 0.3-1.0 s each.
 {trans_rule}
 6. If the material cannot make a watchable video for this brief, do NOT invent one: reply
    {{"reject": "<reason in Vietnamese>"}}.
 
-LUTS
+{looks.COLOUR_RULE}
+{looks.COLOUR_VARIETY[variety]}
+
+LUTS (id | look and when it suits | params)
 {chr(10).join(luts)}
-TRANSITIONS (durations in frames, at {b.fps} fps; keep them under half of the shorter neighbouring clip)
-  {trans}
+{_effects_block(fx)}TRANSITIONS (id | energy | look; durations in frames at {b.fps} fps, 4-12 typical, under half of
+the shorter neighbouring clip. The renderer centres a transition on its cut.)
+{chr(10).join(trans)}
 {overlay_block}
 REPLY FORMAT
-{{"clips": [{{"src": "<file>", "shot": "s01", "in": 0.0, "out": 3.5}}],
- "look": {{"id": "<lut id>", "params": {{"intensity": 0.8}}}},
+{{"grade": {{"source": "script | style | content", "reason": "<Vietnamese: why these looks, from what>"}},
+ "clips": [{{"src": "<file>", "shot": "s01", "in": 0.0, "out": 3.5,
+            "look": {{"id": "<lut id>", "params": {{"intensity": 0.8}}}},
+            "effects": [{{"id": "<effect id>", "params": {{"amount": 0.3}}}}]}}],
  "transitions": [{{"after_clip": 1, "id": "<transition id>", "frames": 8}}],
  "fades": {{"in": 0.5, "out": 0.8}},{overlay_rule}
  "confidence": 0.0-1.0,
@@ -258,15 +269,58 @@ def _style_prompt(cfg: ProjectConfig, cat: Catalogue) -> str:
     LUT ids not in the catalogue are left out here and reported by make_plan."""
     st = cfg.style
     luts = [i for i in st.prefer_luts if cat.kind(i) == "lut"]
-    if not (st.tone or st.pace or luts):
+    if not (st.tone or st.pace or luts or st.variety):
         return ""
     out = "STYLE (how the edit should feel; the footage and the rules below still come first)\n"
     out += f"- tone: {st.tone}\n" if st.tone else ""
     out += f"- pace: {PACE_RULES[st.pace]}\n" if st.pace else ""
     if luts:
         out += (f"- preferred looks: {', '.join(luts)}. Choose the LUT from these unless none suits the "
-                "footage; say why in \"warnings\" if you pick another.\n")
+                "footage; say why in \"grade\" if you pick another.\n")
+    if st.variety:
+        out += f"- variety: {st.variety} (how varied looks, effects, transitions and text styles are)\n"
     return out
+
+
+def _param_ranges(cat: Catalogue, asset_id: str) -> str:
+    return ", ".join(f"{p['key']} {p['min']}..{p['max']} (default {p['default']})"
+                     for p in cat.numeric_params(asset_id)) or "-"
+
+
+def offered_luts(cfg: ProjectConfig, cat: Catalogue) -> list[tuple[str, str]]:
+    """(id, description) of the LUTs the planner may pick: every look LUT of the catalogue that
+    looks.LUT_LOOKS describes, plus anything the user put in style.prefer_luts (a log LUT too,
+    when the user asks for it: they know their footage)."""
+    out = [(i, d) for i, d in looks.LUT_LOOKS.items() if cat.kind(i) == "lut"]
+    for i in cfg.style.prefer_luts:
+        if cat.kind(i) == "lut" and i not in looks.LUT_LOOKS:
+            out.append((i, cat.items[i].get("description", "")[:80] + " (the user's preferred look)"))
+    return out
+
+
+def offered_effects(cat: Catalogue, variety: str) -> list[tuple[str, str, str]]:
+    groups = looks.EFFECT_GROUPS[variety]
+    return [(i, g, d) for i, (g, d) in looks.EFFECTS.items() if g in groups and cat.kind(i) == "effect"]
+
+
+def offered_transitions(cat: Catalogue) -> list[tuple[str, str, str]]:
+    return [(i, e, d) for i, (e, d) in looks.TRANSITIONS.items() if cat.kind(i) == "transition"]
+
+
+def _effect_rule(variety: str, any_fx: bool) -> str:
+    n = looks.EFFECTS_PER_CLIP[variety]
+    if not n or not any_fx:
+        return '   No extra effects: every clip\'s "effects" is [].'
+    return (f"   Effects on top of the LUT: optional, at most {n} per clip, from EFFECTS only, where the shot\n"
+            "   calls for it (finish = subtle polish, motion = energy on action shots"
+            + (", stylized = strong looks for a single beat" if variety == "high" else "")
+            + ").\n   Most clips need none; never the same effect on every clip.")
+
+
+def _effects_block(rows: list[str]) -> str:
+    if not rows:
+        return ""
+    return "EFFECTS (id | group | what it does | params)\n" + "\n".join(rows) + "\n"
 
 
 def overlay_templates(cfg: ProjectConfig, cat: Catalogue) -> list[dict]:
@@ -289,35 +343,59 @@ def overlay_templates(cfg: ProjectConfig, cat: Catalogue) -> list[dict]:
                                        it.get("category") != ov.PREFERRED_GROUP, it["assetId"]))
 
 
+OVERLAY_VARIETY = {
+    "low": "one template for every line is fine (two at most)",
+    "medium": "with three or more lines use at least two templates, matched to each line's role",
+    "high": "match every line to its role: emphasis, numbers, intro, statement and brand lines each get "
+            "their own template",
+}
+
+
 def _overlay_prompt(cfg: ProjectConfig, cat: Catalogue, lines: list[str]) -> tuple[str, str]:
     if not lines:
         return "", ""
     tpls = overlay_templates(cfg, cat)
     if not tpls:
         return "", ""
+    # single-line templates with a known role first: they are what lets text differ between beats.
+    # Without any (another frame shape), the old list: TEXT goes into the first text field.
+    roled = [it for it in tpls if looks.text_role(it["assetId"])]
     rows = []
-    for it in tpls[:20]:
-        where = ov.zone(it["assetId"]) or "position unknown"
-        rows.append(f"  {it['assetId']} | {it['name']} | {where} | text fields: {', '.join(ov.text_params(it))}"
-                    f" | {it.get('description', '')[:60]}")
+    if roled:
+        for it in roled:
+            field, role = looks.text_role(it["assetId"])
+            where = ov.zone(it["assetId"]) or "position unknown"
+            rows.append(f"  {it['assetId']} | {role} | {where} | TEXT field: {field} | other text fields: "
+                        f"{', '.join(f for f in ov.text_params(it) if f != field) or '-'}")
+        head = "TEMPLATES (id | role | position | the field that takes the TEXT line | fields left \"\")"
+        put = "into the template's TEXT field"
+    else:
+        for it in tpls[:20]:
+            where = ov.zone(it["assetId"]) or "position unknown"
+            rows.append(f"  {it['assetId']} | {it['name']} | {where} | text fields: {', '.join(ov.text_params(it))}"
+                        f" | {it.get('description', '')[:60]}")
+        head = "TEMPLATES (id | name | position | text fields | description)"
+        put = "into the template's first text field"
     logo = cfg.brand
-    logo_note = (f"- The logo is in the {logo.logo_position} corner; the templates listed already avoid it "
-                 "(prefer centre or upper-third ones).\n" if logo.logo is not None else "")
+    logo_note = (f"- The logo is in the {logo.logo_position} corner; the templates listed already avoid it.\n"
+                 if logo.logo is not None else "")
+    variety = cfg.style.variety_level
     block = f"""
 TEXT OVERLAYS (the user script asks for on-screen text with TEXT: lines)
 - One overlay per TEXT line, on that line's beat. A beat without a TEXT line gets NO overlay.
-- Copy the TEXT line EXACTLY into the template's first text field: same words, accents and capitals.
+- Copy the TEXT line EXACTLY {put}: same words, accents and capitals.
   Do not translate, shorten, rephrase or add text, even if it is long; leave every other text field "".
 - "at"/"duration" are timeline seconds of YOUR edit (where that beat's clips land), 1.5-3 s each,
-  inside the video, and overlays must never overlap in time.
-- Use only the templates below. For a short punchy line use the first one (keyword pop, centred).
+  inside the video, and overlays must never overlap in time. A transition hides any text under it:
+  start an overlay at least 0.3 s after a cut that carries a transition, and end it 0.3 s before the next one.
+- Choose the template by what the line DOES in its beat ({variety} variety: {OVERLAY_VARIETY[variety]}).
   Colours are filled from the brand automatically; do not set them.
 {logo_note}TEXT lines in the script: {" / ".join(lines)}
-TEMPLATES (id | name | position | text fields | description)
+{head}
 {chr(10).join(rows)}
 """
     rule = ('\n "overlays": [{"template": "<template id>", "at": 0.0, "duration": 2.5, '
-            '"fields": {"keyword": "<TEXT line, verbatim>", "subText": ""}}],')
+            '"fields": {"<TEXT field>": "<TEXT line, verbatim>", "<other field>": ""}}],')
     return block, rule
 
 
@@ -352,32 +430,33 @@ def assemble(reply: dict, cfg: ProjectConfig, material: Material, cat: Catalogue
         return plan
 
     warn = plan["warnings"]
-    look: list[dict] = []
-    lk = reply.get("look")
-    if isinstance(lk, dict) and isinstance(lk.get("id"), str):
-        if cat.kind(lk["id"]) != "lut":
-            warn.append(f"bỏ look '{lk['id']}': không phải LUT trong catalogue")
-        else:
-            try:
-                look = [{"id": lk["id"], "params": cat.params_from_dict(lk["id"], lk.get("params") or {})}]
-            except (ValueError, TypeError) as e:
-                warn.append(f"bỏ look '{lk['id']}': {e}")
-    else:
-        warn.append("model không chọn LUT")
+    variety = cfg.style.variety_level
+    # a top-level "look" (the older reply shape) is the default for clips without their own
+    default_look = _look_from_reply(reply.get("look"), cat, warn, "look") if reply.get("look") is not None else []
+    allowed_fx = {i for i, _, _ in offered_effects(cat, variety)}
+    max_fx = looks.EFFECTS_PER_CLIP[variety]
+    plan["grade"] = _grade_from_reply(reply.get("grade"), variety, warn)
 
     clips = []
+    no_look = 0
     for n, c in enumerate(reply.get("clips") or [], 1):
         if not isinstance(c, dict) or not isinstance(c.get("src"), str) \
                 or _num(c.get("in")) is None or _num(c.get("out")) is None:
             warn.append(f"bỏ clip {n}: thiếu src/in/out")
             clips.append(None)
             continue
+        look = _look_from_reply(c["look"], cat, warn, f"look của clip {n}") if c.get("look") is not None else []
+        look = look or [dict(e, params=list(e["params"])) for e in default_look]
+        no_look += not look
+        effects = _effects_from_reply(c.get("effects"), cat, allowed_fx, max_fx, warn, n)
         clip = {"src": c["src"], "in": round(_num(c["in"]), 3), "out": round(_num(c["out"]), 3),
-                "track": "V1", "effects": [dict(e, params=list(e["params"])) for e in look]}
+                "track": "V1", "effects": look + effects}
         if isinstance(c.get("shot"), str) and re.fullmatch(r"s[0-9]{2,}", c["shot"]):
             clip["shot"] = c["shot"]
         clips.append(clip)
     plan["clips"] = [c for c in clips if c is not None]
+    if no_look:
+        warn.append(f"model không chọn LUT cho {no_look} clip")
 
     fades = reply.get("fades") if isinstance(reply.get("fades"), dict) else {}
     plan["fades"] = {k: max(0.0, _num(fades.get(k)) if _num(fades.get(k)) is not None else 0.5)
@@ -423,6 +502,10 @@ def assemble(reply: dict, cfg: ProjectConfig, material: Material, cat: Catalogue
     same = monotony([c["out"] - c["in"] for c in plan["clips"]])
     if same:
         warn.append(same)
+    same = looks.same_grade_warning(plan["clips"], cat)
+    if same:
+        warn.append(same)
+    warn.extend(looks.variety_warnings(plan, cat, variety, transitions_allowed=_transitions_allowed(cfg.brand)))
     if abs(total - b.duration) > DURATION_TOLERANCE * b.duration:
         warn.append(f"tổng thời lượng {total:.1f}s lệch so với mục tiêu {b.duration:g}s")
     # anything our checks had to drop or fix (the model's own advisory warnings don't count)
@@ -430,6 +513,67 @@ def assemble(reply: dict, cfg: ProjectConfig, material: Material, cat: Catalogue
     if plan["confidence"] < MIN_CONFIDENCE_FULL or dropped or total < 0.8 * b.duration:
         plan["tier"] = "basic"
     return plan
+
+
+def _transitions_allowed(brand) -> bool:
+    """False when a logo is on screen the whole video: every transition would hide it."""
+    return brand.logo is None or brand.logo_mode != "always"
+
+
+def _look_from_reply(lk, cat: Catalogue, warn: list[str], what: str) -> list[dict]:
+    """[{"id", "params"}] for a valid LUT choice, else [] with a warning."""
+    if not isinstance(lk, dict) or not isinstance(lk.get("id"), str):
+        warn.append(f"bỏ {what}: không đúng dạng {{id, params}}")
+        return []
+    if cat.kind(lk["id"]) != "lut":
+        warn.append(f"bỏ {what} '{lk['id']}': không phải LUT trong catalogue")
+        return []
+    try:
+        params = lk.get("params") if isinstance(lk.get("params"), dict) else {}
+        return [{"id": lk["id"], "params": cat.params_from_dict(lk["id"], params)}]
+    except (ValueError, TypeError) as e:
+        warn.append(f"bỏ {what} '{lk['id']}': {e}")
+        return []
+
+
+def _effects_from_reply(raw, cat: Catalogue, allowed: set[str], limit: int, warn: list[str],
+                        n: int) -> list[dict]:
+    """Effects on top of the LUT: only the ones the prompt offered at this variety, at most `limit`."""
+    out = []
+    for e in raw if isinstance(raw, list) else []:
+        if not isinstance(e, dict) or not isinstance(e.get("id"), str):
+            continue
+        if e["id"] not in allowed:
+            warn.append(f"clip {n}: bỏ hiệu ứng '{e['id']}': không nằm trong danh sách được phép ở mức đa dạng này")
+            continue
+        if len(out) >= limit:
+            warn.append(f"clip {n}: bỏ hiệu ứng '{e['id']}': quá {limit} hiệu ứng mỗi clip")
+            continue
+        try:
+            params = e.get("params") if isinstance(e.get("params"), dict) else {}
+            out.append({"id": e["id"], "params": cat.params_from_dict(e["id"], params)})
+        except (ValueError, TypeError) as err:
+            warn.append(f"clip {n}: bỏ hiệu ứng '{e['id']}': {err}")
+    return out
+
+
+GRADE_SOURCES = ("script", "style", "content")
+
+
+def _grade_from_reply(raw, variety: str, warn: list[str]) -> dict:
+    """Why the video looks the way it does. A plan that cannot say is reported: colour is the
+    first thing a viewer notices, and the user must be able to see where it came from."""
+    g = raw if isinstance(raw, dict) else {}
+    source = str(g.get("source") or "").strip().lower()
+    reason = " ".join(str(g.get("reason") or "").split())
+    if source not in GRADE_SOURCES:
+        source = ""
+    if not reason:
+        warn.append("model không giải thích lý do chọn màu (thiếu 'grade')")
+    out = {"variety": variety, "reason": reason}
+    if source:
+        out["source"] = source
+    return out
 
 
 def _overlays_from_reply(raw, warn: list[str]) -> list[dict]:

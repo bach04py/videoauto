@@ -13,7 +13,7 @@ Inside the output folder, next to the videos, it keeps:
     .logs/        runs.log (one line per run) plus one full log per run
 
 While it runs in a console window, single keys work (never under --no-prompt or without a console):
-    S  edit the planner style (context, tone, pace, prefer_luts) and save it into config.yaml
+    S  edit the planner style (context, tone, pace, prefer_luts, variety) and save it into config.yaml
     P  show the folders in use
     Q  quit (after the current build, if one is running)
 """
@@ -847,7 +847,7 @@ class Watcher:
                 style_edit.save(snap, new, validate=load_project_config)
             except style_edit.ChangedOnDisk:
                 out(f"{path.name} đã bị sửa ở nơi khác sau khi mở trình sửa này.")
-                if not _yes("Vẫn ghi 4 giá trị này vào bản mới nhất? (các thay đổi khác trong tệp được giữ)",
+                if not _yes("Vẫn ghi 5 giá trị này vào bản mới nhất? (các thay đổi khác trong tệp được giữ)",
                             ask=ask, default=False, out=out):
                     out(f"Không lưu: {path.name} giữ nguyên.")
                     return False

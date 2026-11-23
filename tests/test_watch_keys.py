@@ -46,7 +46,7 @@ def answers(*items, during=None):
 
 def test_s_while_idle_saves_and_next_build_sees_it(w, capsys):
     old = w.env.pcfg
-    ok = w.edit_style(answers("Phòng tập mới.", ".", "tươi mát, thư giãn", "calm", LUT["assetId"], ""))
+    ok = w.edit_style(answers("Phòng tập mới.", ".", "tươi mát, thư giãn", "calm", LUT["assetId"], "", ""))
     assert ok
     assert w.env.pcfg is not old                                   # a new object for the next build
     assert w.env.pcfg.style.tone == "tươi mát, thư giãn" and w.env.pcfg.style.pace == "calm"
@@ -61,7 +61,7 @@ def test_s_while_idle_saves_and_next_build_sees_it(w, capsys):
 
 def test_s_answer_no_leaves_config_untouched(w, capsys):
     before = w.env.pcfg.path.read_bytes()
-    assert not w.edit_style(answers("", "êm", "", "", "n"))
+    assert not w.edit_style(answers("", "êm", "", "", "", "n"))
     assert w.env.pcfg.path.read_bytes() == before
     assert "Không lưu" in capsys.readouterr().out
 
@@ -81,7 +81,7 @@ def test_s_during_a_build_never_changes_the_running_builds_config(w):
     """The build holds its own reference (watch.Watcher.build: pcfg = self.env.pcfg)."""
     w.current = Path("tap-nguc.txt")
     running = w.env.pcfg
-    assert w.edit_style(answers("", "", "mạnh mẽ", "fast", "", ""))
+    assert w.edit_style(answers("", "", "mạnh mẽ", "fast", "", "", ""))
     assert running.style.tone == "" and running.style.pace == ""
     assert w.env.pcfg.style.pace == "fast"
 
@@ -91,7 +91,7 @@ def test_build_lines_wait_while_the_editor_is_open(w, capsys):
         if i == 1:
             watch.say("  Dựng video bằng OpenChatCut…")       # from the build, mid-question
     w.current = Path("x.txt")
-    w.edit_style(answers("y", "", "", "", "", during=build_prints))
+    w.edit_style(answers("y", "", "", "", "", "", during=build_prints))
     out = capsys.readouterr().out
     assert out.index("4. prefer_luts") < out.index("Dựng video bằng OpenChatCut")
 
@@ -100,15 +100,15 @@ def test_changed_on_disk_asks_before_overwriting(w, capsys):
     path = w.env.pcfg.path
 
     def someone_saves(i):
-        if i == 4:                                              # after the last field, before Y/n
+        if i == 5:                                              # after the last field, before Y/n
             path.write_text(path.read_text(encoding="utf-8").replace("duration: 15", "duration: 20"),
                             encoding="utf-8")
-    assert not w.edit_style(answers("", "êm", "", "", "", "", during=someone_saves))   # Y, then default N
+    assert not w.edit_style(answers("", "êm", "", "", "", "", "", during=someone_saves))   # Y, then default N
     out = capsys.readouterr().out
     assert "đã bị sửa ở nơi khác" in out and "[y/N]" in out
     assert "duration: 20" in path.read_text(encoding="utf-8") and "êm" not in path.read_text(encoding="utf-8")
 
-    assert w.edit_style(answers("", "êm", "", "", "", "y", during=someone_saves))
+    assert w.edit_style(answers("", "êm", "", "", "", "", "y", during=someone_saves))
     text = path.read_text(encoding="utf-8")
     assert "duration: 20" in text and "êm" in text                # both edits kept
 
@@ -118,7 +118,7 @@ def test_invalid_config_is_reported_and_not_saved(w, capsys):
     path.write_text(path.read_text(encoding="utf-8").replace('aspect: "9:16"', 'aspect: "2:1"'),
                     encoding="utf-8")
     before = path.read_bytes()
-    assert not w.edit_style(answers("", "êm", "", "", ""))
+    assert not w.edit_style(answers("", "êm", "", "", "", ""))
     assert path.read_bytes() == before
     assert "brief.aspect" in capsys.readouterr().out
 

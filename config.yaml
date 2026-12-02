@@ -71,3 +71,4 @@ openchatcut:
   timeout: 1800               # seconds allowed for occ render
   max_fail_ratio: 0.30        # abort the build when more than 30% of occ item commands fail
   gpu_encode: auto            # auto | on | off: hardware H.264 (NVENC/...) when a trial encode works (README)
+  render_proxy: true          # build from 1080p cuts of the used ranges: render 2.8x faster on 4K footage (README, Render speed)

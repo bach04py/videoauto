@@ -1,0 +1,273 @@
+{
+  "machine": {
+    "cpu": "AMD Ryzen 7 5800H with Radeon Graphics",
+    "cores": 8,
+    "threads": 16,
+    "ram_gb": 23,
+    "os": "Windows 11"
+  },
+  "concurrency": {
+    "date": "2026-12-01T13:26",
+    "plan": "output/dotmo-2.plan.json",
+    "rows": [
+      {
+        "project_id": "26ca92ab-ef20-478e-b2e2-fb08bfa89609",
+        "total_s": 636.3,
+        "render_s": 413.17,
+        "render_startup_s": 12.14,
+        "occ_commands": 43,
+        "command_s": 219.7,
+        "encoder": "libx264",
+        "cpu_mean": 24.1,
+        "tree_rss_peak_gb": 8.86,
+        "ram_used_peak_gb": 8.8,
+        "concurrency": 1,
+        "date": "2026-12-01T12:30",
+        "note": "mã cũ (43 lệnh occ); bộ test chạy chen lúc gửi lệnh nên total_s/command_s không dùng được, render_s dùng được"
+      },
+      {
+        "project_id": "9282ccc1-51da-4885-8b9e-bb8d068a13ee",
+        "total_s": 371.8,
+        "render_s": 298.58,
+        "render_startup_s": 9.48,
+        "occ_commands": 6,
+        "command_s": 69.7,
+        "encoder": "libx264",
+        "cpu_mean": 28.1,
+        "tree_rss_peak_gb": 9.28,
+        "ram_used_peak_gb": 9.53,
+        "concurrency": 2,
+        "date": "2026-12-01T12:30"
+      },
+      {
+        "project_id": "657979ce-2933-4b36-adcb-23e422395161",
+        "total_s": 312.1,
+        "render_s": 228.0,
+        "render_startup_s": 12.14,
+        "occ_commands": 6,
+        "command_s": 80.0,
+        "encoder": "libx264",
+        "cpu_mean": 37.0,
+        "tree_rss_peak_gb": 9.91,
+        "ram_used_peak_gb": 10.13,
+        "concurrency": 4,
+        "date": "2026-12-01T12:30"
+      },
+      {
+        "project_id": "b36456a3-c3f6-4ae0-a085-a93f13af29da",
+        "total_s": 264.2,
+        "render_s": 177.91,
+        "render_startup_s": 13.2,
+        "occ_commands": 6,
+        "command_s": 82.4,
+        "encoder": "libx264",
+        "cpu_mean": 46.2,
+        "tree_rss_peak_gb": 10.62,
+        "ram_used_peak_gb": 10.22,
+        "concurrency": 6,
+        "date": "2026-12-01T12:30"
+      },
+      {
+        "project_id": "8912c050-90df-4e35-8ee7-55de6059ab94",
+        "total_s": 236.7,
+        "render_s": 152.38,
+        "render_startup_s": 12.94,
+        "occ_commands": 6,
+        "command_s": 80.3,
+        "encoder": "libx264",
+        "cpu_mean": 53.3,
+        "tree_rss_peak_gb": 12.12,
+        "ram_used_peak_gb": 10.8,
+        "concurrency": 8,
+        "date": "2026-12-01T12:30"
+      },
+      {
+        "concurrency": 12,
+        "date": "2026-12-01T13:00",
+        "error": "build failed (6): occ render exit 1: Could not extract frame from compositor / Error: Request closed (sau 53.8 s)"
+      },
+      {
+        "error": "occ render LỖI 38.1s exit 1: \u001b[31mCould not extract frame from compositor\u001b[39m \u001b[31mError: Request closed\u001b[39m | unexpected failure: Failed to fetch http://localhost:3000/proxy?src=http%3A%2F%2Flocalhost%3A3000%2Fmedia%2Fuploads%2Fc606",
+        "concurrency": 12,
+        "date": "2026-12-01T13:21"
+      },
+      {
+        "error": "occ render LỖI 59.5s exit 1: \u001b[40m http://localhost:3000/proxy?src=http%3A%2F%2Flocalhost%3A3000%2Fmedia%2Fuploads%2F31d408bb-5d41-43da-9a7b-581f6cd29dd5.normalized.mp4&time=10.234333333333332&transparent=false&toneMapped=true \u001b[49m \u001b[",
+        "concurrency": 10,
+        "date": "2026-12-01T13:23"
+      },
+      {
+        "concurrency": 8,
+        "date": "2026-12-01T13:25",
+        "error": "lần đo thứ hai bị Claude Code dừng giữa chừng vì máy gần hết RAM (không phải lỗi của occ)"
+      }
+    ]
+  },
+  "render_proxy": {
+    "date": "2026-12-01T14:50",
+    "plan": "output/dotmo-2.plan.json",
+    "rows": [
+      {
+        "project_id": "699bcbbf-d78e-492f-a1be-83f724085671",
+        "total_s": 122.9,
+        "render_s": 68.16,
+        "render_startup_s": 11.41,
+        "occ_commands": 6,
+        "occ_ops": 33,
+        "command_s": 20.6,
+        "commands": [
+          [
+            "project new",
+            3.58
+          ],
+          [
+            "nhập (6 lệnh)",
+            4.8
+          ],
+          [
+            "đặt (6 lệnh)",
+            3.98
+          ],
+          [
+            "overlays find",
+            3.81
+          ],
+          [
+            "hoàn thiện (19 lệnh)",
+            4.44
+          ]
+        ],
+        "encoder": "libx264",
+        "cpu_mean": 52.9,
+        "tree_rss_peak_gb": 9.16,
+        "ram_used_peak_gb": 8.59,
+        "run": "proxy-cold",
+        "concurrency": 6,
+        "date": "2026-12-01T14:44",
+        "note": "proxy v1: B-frame làm khung đầu ở 0.067 s, video lệch một khung (đã sửa ở v2); thời gian vẫn đúng"
+      },
+      {
+        "project_id": "9910f8c5-107a-453d-a956-2e6b6b7cf69f",
+        "total_s": 262.9,
+        "render_s": 186.58,
+        "render_startup_s": 11.44,
+        "occ_commands": 6,
+        "occ_ops": 34,
+        "command_s": 72.6,
+        "commands": [
+          [
+            "project new",
+            3.67
+          ],
+          [
+            "nhập (2 lệnh)",
+            56.41
+          ],
+          [
+            "đặt (6 lệnh)",
+            4.2
+          ],
+          [
+            "overlays find",
+            3.73
+          ],
+          [
+            "hoàn thiện (24 lệnh)",
+            4.62
+          ]
+        ],
+        "encoder": "libx264",
+        "cpu_mean": 39.3,
+        "tree_rss_peak_gb": 11.45,
+        "ram_used_peak_gb": 10.88,
+        "run": "original",
+        "concurrency": 6,
+        "date": "2026-12-01T14:48"
+      },
+      {
+        "project_id": "cde7e1e1-273a-4d19-9ca5-1775628a8136",
+        "total_s": 94.5,
+        "render_s": 66.69,
+        "render_startup_s": 12.42,
+        "occ_commands": 6,
+        "occ_ops": 33,
+        "command_s": 22.0,
+        "commands": [
+          [
+            "project new",
+            4.64
+          ],
+          [
+            "nhập (6 lệnh)",
+            4.91
+          ],
+          [
+            "đặt (6 lệnh)",
+            4.11
+          ],
+          [
+            "overlays find",
+            3.76
+          ],
+          [
+            "hoàn thiện (19 lệnh)",
+            4.62
+          ]
+        ],
+        "encoder": "libx264",
+        "cpu_mean": 51.8,
+        "tree_rss_peak_gb": 9.18,
+        "ram_used_peak_gb": 8.75,
+        "run": "proxy-warm",
+        "concurrency": 6,
+        "date": "2026-12-01T14:50",
+        "note": "proxy v1: B-frame làm khung đầu ở 0.067 s, video lệch một khung (đã sửa ở v2); thời gian vẫn đúng"
+      },
+      {
+        "project_id": "a2e9cc38-f412-4dc2-beb2-d079c2d10c3d",
+        "total_s": 120.3,
+        "render_s": 66.83,
+        "render_startup_s": 11.51,
+        "occ_commands": 6,
+        "occ_ops": 33,
+        "command_s": 21.1,
+        "commands": [
+          [
+            "project new",
+            3.74
+          ],
+          [
+            "nhập (6 lệnh)",
+            4.84
+          ],
+          [
+            "đặt (6 lệnh)",
+            4.11
+          ],
+          [
+            "overlays find",
+            3.8
+          ],
+          [
+            "hoàn thiện (19 lệnh)",
+            4.62
+          ]
+        ],
+        "encoder": "libx264",
+        "cpu_mean": 51.0,
+        "tree_rss_peak_gb": 9.18,
+        "ram_used_peak_gb": 8.54,
+        "run": "proxy-cold",
+        "concurrency": 6,
+        "date": "2026-12-01T14:57",
+        "note": "proxy v2 (-bf 0, khung đầu ở 0): khung khớp nguồn"
+      },
+      {
+        "run": "original",
+        "concurrency": 6,
+        "date": "2026-12-01T14:58",
+        "error": "lần đo lặp lại bị Claude Code dừng giữa chừng vì máy gần hết RAM (render từ bản 4K gốc); không phải lỗi occ"
+      }
+    ]
+  }
+}

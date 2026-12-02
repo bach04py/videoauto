@@ -68,8 +68,9 @@ def test_horizontal_clip_is_scaled_to_fill_a_vertical_frame(tmp_path, mixed_medi
     assert [r.label for r in fills] == ["fill clip 2"]                    # only the 16:9 one
     upd = fills[0].tool_args["updates"][0]
     assert upd["type"] == "video" and upd["transform"] == {"scale": 3.16049, "x": 0, "y": 0}
-    clip2 = next(r for r in occ.history if r.label == "clip 2 ngang.mp4")
-    assert upd["itemId"] == clip2.data["ops"][0]["result"]["results"][0]["placed"]["itemId"]
+    clips = next(r for r in occ.history if r.label == "clips")
+    assert clips.tool_args["adds"][1]["assetId"] == "asset-ngang.mp4"
+    assert upd["itemId"] == clips.data["ops"][0]["result"]["results"][1]["placed"]["itemId"]
 
 
 def test_fit_keeps_the_whole_picture(tmp_path, mixed_media):

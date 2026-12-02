@@ -11,7 +11,7 @@ import pytest
 
 from videoauto.brief import OccConfig
 from videoauto.builder import builder as builder_mod
-from videoauto.builder.occ import Occ, parse_stdout
+from videoauto.builder.occ import _Proc, Occ, parse_stdout
 
 PROGRESS = "rendering 1/450\nrendering 225/450\nrendering 450/450\n"
 RESULT = {"ok": True, "out": "x.mp4", "frames": 450}
@@ -25,8 +25,8 @@ def fake_proc(monkeypatch, stdout: str, code: int = 0, stderr: str = "", write: 
     def run(cmd, **kw):
         if write:
             Path(write[0]).write_bytes(write[1])
-        return subprocess.CompletedProcess(cmd, code, stdout, stderr)
-    monkeypatch.setattr("videoauto.builder.occ.subprocess.run", run)
+        return _Proc(code, stdout, stderr, None)
+    monkeypatch.setattr("videoauto.builder.occ._run_timed", run)
 
 
 # ---------------------------------------------------------------- stdout parsing
@@ -188,3 +188,16 @@ def test_watcher_keeps_the_video_of_a_failed_build(tmp_path, monkeypatch, synth_
     assert not (out / "tap.mp4").exists()
     note = (out / "failed" / "tap.loi.txt").read_text(encoding="utf-8")
     assert str(kept) in note
+
+
+def test_first_progress_line_is_timed_on_a_real_process():
+    """_run_timed notes when the first 'rendering ' stderr line arrived (render start-up cost)."""
+    import sys
+    import time
+    from videoauto.builder.occ import _run_timed
+    code = ("import sys,time; print('{}'); time.sleep(0.6); "
+            "sys.stderr.write('rendering 1%' + chr(10)); sys.stderr.flush(); time.sleep(0.3)")
+    t0 = time.monotonic()
+    p = _run_timed([sys.executable, "-c", code], cwd=Path.cwd(), env=dict(__import__("os").environ), timeout=20)
+    assert p.returncode == 0 and p.stdout.strip() == "{}" and p.stderr.startswith("rendering 1%")
+    assert 0.5 <= p.first_progress - t0 < (time.monotonic() - t0)

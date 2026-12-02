@@ -236,9 +236,9 @@ def test_builder_places_overlays_below_the_logo_with_text_and_brand_colours(tmp_
     assert any("TOÀN CẢNH PHÒNG TẬP" in w for w in plan["warnings"])
     labels = [r.label for r in occ.history]
     i = labels.index("overlay track")
-    assert labels[i:i + 9] == ["overlay track",
-                               "overlay 1 add", "overlay 1 find", "overlay 1 duration", "overlay 1 props",
-                               "overlay 2 add", "overlay 2 find", "overlay 2 duration", "overlay 2 props"]
+    steps = [lab for lab in labels if lab.startswith("overlay")]
+    assert steps == ["overlay track", "overlay 1 add", "overlay 2 add", "overlays find",   # one read finds both
+                     "overlay 1 duration", "overlay 1 props", "overlay 2 duration", "overlay 2 props"]
     assert labels.index("logo track") > i                      # created later = stacked above
     by = {r.label: r.tool_args for r in occ.history}
     track = occ.history[i].data["ops"][0]["result"]["created"][0]["id"]

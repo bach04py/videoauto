@@ -250,10 +250,12 @@ def test_clips_are_muted_and_sounds_placed_trimmed_and_ducked(built):
     rep, occ = build(tmp_path, media, plan)
     assert rep.error is None, rep.error
     by = {r.label: r.tool_args for r in occ.history}
-    assert by["mute clips"] == {"updates": [{"type": "video", "itemId": i, "volume": 0}
-                                            for i in ("item3", "item4", "item5")]}
+    clips = next(r for r in occ.history if r.label == "clips").data["ops"][0]["result"]["results"]
+    assert by["mute clips"] == {"updates": [{"type": "video", "itemId": c["placed"]["itemId"], "volume": 0}
+                                            for c in clips]}
     labels = [r.label for r in occ.history]
-    assert labels.index("fade out") < labels.index("mute clips") < labels.index("sound import a1") < labels.index("render")
+    order = ["sound import a1", "clips", "sound add a1", "fade out", "mute clips", "sound set a1", "render"]
+    assert [labels.index(x) for x in order] == sorted(labels.index(x) for x in order)
     assert [lab for lab in labels if lab.startswith("sound track")] == \
         ["sound track music", "sound track voice", "sound track sfx", "sound track sfx"]
     assert by["sound add a2"]["adds"][0]["track"] != by["sound add a3"]["adds"][0]["track"]

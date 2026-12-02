@@ -133,42 +133,116 @@ def monotony(lengths: list[float]) -> str | None:
 
 
 # ---------------------------------------------------------------- render time
+#
+# render = fixed + per_second x length. The fixed part is OpenChatCut's start-up on every
+# `occ render`: webpack bundling of the Remotion composition, Chrome, composition selection.
+# It does not shrink with the video: a 1 s video took 97 s on the Ryzen 7 5800H, which a
+# "x times the length" ratio (learned from 15 s videos) put at 3 s. Measured per machine.
 
 RENDER_LOG = "render-times.json"
-DEFAULT_RATIO = 21.0          # measured: 314 s of render for a 15 s video with NVENC
+RENDER_MODEL = "render-model.json"       # written by: python -m videoauto.bench model
+# Defaults until this machine has its own numbers: measured on the Ryzen 7 5800H / 24 GB laptop,
+# libx264, default concurrency (bench/ in the repo).
+DEFAULT_FIXED = 60.0
+DEFAULT_PER_SECOND = 5.0
 KEEP = 20
+MIN_SPREAD = 5.0                          # seconds between the shortest and longest render to fit a line
+
+
+def machine_id() -> str:
+    """Host, logical CPUs and RAM: a data dir copied to another machine (or a RAM upgrade, which
+    changes OpenChatCut's default render concurrency) does not reuse these numbers."""
+    import platform
+    ram = 0
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class _Mem(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            m = _Mem()
+            m.dwLength = ctypes.sizeof(_Mem)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            ram = m.ullTotalPhys
+        else:
+            ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (OSError, ValueError, AttributeError):
+        pass
+    return f"{platform.node()}|{os.cpu_count()}|{round(ram / 2**30)}"
 
 
 def _records(data_dir: Path) -> list[dict]:
+    """This machine's renders. Records without a machine id predate the fixed-cost model (and
+    may come from another machine): ignored."""
+    me = machine_id()
     try:
         rows = json.loads((data_dir / RENDER_LOG).read_text(encoding="utf-8"))
-        return [r for r in rows if isinstance(r, dict) and r.get("video", 0) > 0 and r.get("render", 0) > 0]
+        return [r for r in rows if isinstance(r, dict) and r.get("video", 0) > 0 and r.get("render", 0) > 0
+                and r.get("machine") == me]
     except (OSError, ValueError, TypeError):
         return []
 
 
-def render_ratio(data_dir: Path) -> tuple[float, str]:
-    rows = [r for r in _records(data_dir) if r["video"] >= 5]        # 1 s checks are all start-up cost
-    if not rows:
-        return DEFAULT_RATIO, "ước lượng mặc định: 314 giây cho video 15 giây"
-    return (statistics.median(r["render"] / r["video"] for r in rows),
-            f"trung vị {len(rows)} lần render trước trên máy này")
+def _fit(rows: list[dict]) -> tuple[float, float] | None:
+    """Least squares render = a + b x video; None unless the lengths differ enough and the
+    line makes sense (both parts positive)."""
+    xs, ys = [r["video"] for r in rows], [r["render"] for r in rows]
+    if len(rows) < 2 or max(xs) - min(xs) < MIN_SPREAD:
+        return None
+    mx, my = statistics.fmean(xs), statistics.fmean(ys)
+    b = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
+    a = my - b * mx
+    return (a, b) if a >= 0 and b > 0 else None
+
+
+def render_model(data_dir: Path) -> tuple[float, float, str]:
+    """(fixed seconds, seconds per second of video, where the numbers come from)."""
+    try:
+        m = json.loads((data_dir / RENDER_MODEL).read_text(encoding="utf-8"))
+        if m.get("machine") == machine_id() and m["fixed_s"] >= 0 and m["per_second_s"] > 0:
+            return float(m["fixed_s"]), float(m["per_second_s"]), f"đo trên máy này ({m.get('measured_with', '')})"
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    rows = _records(data_dir)
+    fit = _fit(rows)
+    if fit:
+        return fit[0], fit[1], f"khớp từ {len(rows)} lần render trước trên máy này"
+    return DEFAULT_FIXED, DEFAULT_PER_SECOND, "số mặc định đo trên Ryzen 7 5800H"
 
 
 def render_estimate(video_seconds: float, data_dir: Path) -> str:
-    ratio, basis = render_ratio(data_dir)
-    secs = ratio * video_seconds
-    when = f"{secs / 60:.0f} phút" if secs >= 90 else f"{secs:.0f} giây"
+    fixed, per_s, basis = render_model(data_dir)
+    secs = fixed + per_s * video_seconds
+    if secs < 90:
+        when = f"{secs:.0f} giây"
+    else:
+        m, r = divmod(int(round(secs / 10) * 10), 60)
+        when = f"{m} phút" + (f" {r} giây" if r else "")
     return (f"ước tính thời gian render: khoảng {when} cho video {video_seconds:g} giây "
-            f"(~{ratio:.0f}× thời lượng, {basis})")
+            f"({fixed:.0f} giây khởi động + {per_s:.1f} giây cho mỗi giây video; {basis})")
 
 
-def record_render(data_dir: Path, video_seconds: float, render_seconds: float) -> None:
-    rows = _records(data_dir)[-(KEEP - 1):] + [{"video": round(video_seconds, 2), "render": round(render_seconds, 1)}]
+def record_render(data_dir: Path, video_seconds: float, render_seconds: float,
+                  startup_seconds: float | None = None) -> None:
+    row = {"video": round(video_seconds, 2), "render": round(render_seconds, 1), "machine": machine_id()}
+    if startup_seconds is not None:
+        row["startup"] = round(startup_seconds, 1)
+    _write(data_dir, RENDER_LOG, _records(data_dir)[-(KEEP - 1):] + [row])
+
+
+def save_render_model(data_dir: Path, model: dict, label: str = "") -> None:
+    _write(data_dir, RENDER_MODEL, {**model, "machine": machine_id(), "label": label})
+
+
+def _write(data_dir: Path, name: str, value) -> None:
     try:
         data_dir.mkdir(parents=True, exist_ok=True)
-        tmp = data_dir / (RENDER_LOG + ".tmp")
-        tmp.write_text(json.dumps(rows), encoding="utf-8")
-        os.replace(tmp, data_dir / RENDER_LOG)
+        tmp = data_dir / (name + ".tmp")
+        tmp.write_text(json.dumps(value), encoding="utf-8")
+        os.replace(tmp, data_dir / name)
     except OSError as e:
-        log.debug("không ghi được %s: %s", RENDER_LOG, e)
+        log.debug("không ghi được %s: %s", name, e)

@@ -24,6 +24,8 @@ dependencies = [
 # numpy 2.2.6 loads. Video indexing does not need librosa or the cap.
 music = ["librosa>=0.10", "numpy>=2.0,<2.3"]
 dev = ["pytest>=8"]
+# python -m videoauto.bench: render benchmarks (CPU and RAM of the occ process tree)
+bench = ["psutil>=5.9"]
 
 [build-system]
 requires = ["setuptools>=77"]

@@ -543,7 +543,10 @@ def render_check(pcfg, output_dir: Path, occ=None) -> Path:
     (work / "build.json").write_text(json.dumps(rep.to_json(), ensure_ascii=False, indent=2), encoding="utf-8")
     if rep.error is not None:
         raise SetupFailed(f"Dựng thử thất bại: {rep.error.message}\n  Chi tiết từng lệnh: {work / 'build.json'}")
-    labels = {c["label"]: c["ok"] for c in rep.to_json()["commands"]}
+    labels = {}
+    for c in rep.to_json()["commands"]:           # a batch of ops (one occ process) lists them under "ops"
+        for part in c.get("ops") or [c]:
+            labels[part["label"]] = part["ok"]
     missing = [what for label, what in (("fill clip 1", "cắt khung (crop)"), ("render", "xuất video"))
                if not labels.get(label)]
     if not rep.overlays or not all(o.get("ok") for o in rep.overlays):

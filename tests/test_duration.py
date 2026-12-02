@@ -100,13 +100,35 @@ def test_equal_clip_lengths_are_flagged():
 
 # ---------------------------------------------------------------- render estimate
 
-def test_render_estimate_default_then_learned(tmp_path):
-    assert "khoảng 5 phút cho video 15 giây (~21× thời lượng" in du.render_estimate(15, tmp_path)
-    du.record_render(tmp_path, 1.0, 30)           # setup's 1 s check: start-up cost, not counted
-    du.record_render(tmp_path, 30, 300)
-    du.record_render(tmp_path, 60, 600)
-    msg = du.render_estimate(180, tmp_path)
-    assert "khoảng 30 phút cho video 180 giây (~10× thời lượng, trung vị 2 lần render trước" in msg
+def test_render_estimate_is_fixed_cost_plus_per_second(tmp_path):
+    msg = du.render_estimate(15, tmp_path)
+    assert f"{du.DEFAULT_FIXED:.0f} giây khởi động + {du.DEFAULT_PER_SECOND:.1f} giây cho mỗi giây video" in msg
+    # one length only: no line can be fitted, the default stays
+    du.record_render(tmp_path, 15, 150)
+    assert du.render_model(tmp_path)[2].startswith("số mặc định")
+    # 1 s and 15 s on this machine: the 1 s render is mostly start-up
+    du.record_render(tmp_path, 1.0, 97)
+    du.record_render(tmp_path, 15, 167, startup_seconds=80)
+    fixed, per_s, basis = du.render_model(tmp_path)
+    assert 85 < fixed < 100 and 3.5 < per_s < 5.5 and "3 lần render" in basis
+    # the estimate for a 1 s video is no longer a few seconds
+    assert du.render_estimate(1, tmp_path).startswith("ước tính thời gian render: khoảng 1 phút 40 giây cho video 1 giây (93 giây khởi động")
+
+
+def test_render_records_of_another_machine_are_ignored(tmp_path):
+    (tmp_path / du.RENDER_LOG).write_text(json.dumps([{"video": 15.2, "render": 38.5}, {"video": 1.0, "render": 97.0},
+                                                       {"video": 30, "render": 60, "machine": "other|8|16"}]))
+    assert du._records(tmp_path) == []
+
+
+def test_benchmarked_model_wins_and_is_per_machine(tmp_path):
+    du.record_render(tmp_path, 1, 50)
+    du.record_render(tmp_path, 30, 200)
+    du.save_render_model(tmp_path, {"fixed_s": 70.0, "per_second_s": 4.0, "measured_with": "1 s and 15 s"})
+    assert du.render_model(tmp_path)[:2] == (70.0, 4.0)
+    m = json.loads((tmp_path / du.RENDER_MODEL).read_text())
+    (tmp_path / du.RENDER_MODEL).write_text(json.dumps({**m, "machine": "elsewhere|4|8"}))
+    assert du.render_model(tmp_path)[2].startswith("khớp từ 2 lần render")
 
 
 # ---------------------------------------------------------------- the whole pipeline, 15 s to 3 min

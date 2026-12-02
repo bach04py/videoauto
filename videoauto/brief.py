@@ -49,6 +49,7 @@ class OccConfig:
     max_fail_ratio: float
     video_bitrate_mbps: float = 10.0
     gpu_encode: str = "auto"          # auto | on | off (see videoauto/gpu.py)
+    render_proxy: bool = True         # build from frame-size cuts of the used ranges (videoauto/render_proxy.py)
 
 
 GPU_MODES = ("auto", "on", "off")
@@ -225,6 +226,7 @@ def load_project_config(path: Path | None = None, problems: list[str] | None = N
         max_fail_ratio=float(o.get("max_fail_ratio", 0.30)),
         video_bitrate_mbps=_bitrate(o.get("video_bitrate_mbps", 10)),
         gpu_encode=gpu_mode(o.get("gpu_encode", "auto")),
+        render_proxy=bool(o.get("render_proxy", True)),
     )
     catalogue = _rel(base, raw.get("catalogue") or "catalogue.json")
     footage = raw.get("footage_dir") or raw.get("media_dir")          # media_dir: older name

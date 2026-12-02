@@ -168,7 +168,9 @@ def test_logo_commands_and_no_transition_under_logo(tmp_path, footage):
     code, p, occ = go(tmp_path, footage, GOOD, logo="logo.png", **BRAND)   # GOOD asks for a transition
     assert code == 0
     labels = [r.label for r in occ.history]
-    assert labels[-5:] == ["logo import", "logo track", "logo place", "logo transform", "render"]
+    # imports and tracks -> placing -> transforms (three occ batches), then the render
+    order = ["logo import", "logo track", "clips", "logo place", "logo transform", "render"]
+    assert [labels.index(x) for x in order] == sorted(labels.index(x) for x in order)
     assert not any(lab.startswith("transition") for lab in labels)
     place = occ.history[labels.index("logo place")].tool_args["adds"][0]
     assert (place["type"], place["track"], place["fromFrame"], place["durationInFrames"]) == \

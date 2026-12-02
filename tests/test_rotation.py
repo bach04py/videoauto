@@ -141,7 +141,7 @@ def test_builder_imports_the_normalized_file_not_the_tagged_original(rotated, tm
     assert rep.error is None, rep.error
     imp = [r for r in occ.history if r.label.startswith("normalized import")]
     assert len(imp) == 1 and imp[0].tool_args == {"path": str(norm)}
-    clip = next(r for r in occ.history if r.label.startswith("clip 1"))
+    clip = next(r for r in occ.history if r.label == "clips")
     assert clip.tool_args["adds"][0]["assetId"] == "logo-asset"      # FakeOcc's import_asset id
     assert not any(r.label.startswith("fill clip") for r in occ.history)   # 360x640 into 9:16: no crop
     # a deleted normalized copy is made again from the original before the build

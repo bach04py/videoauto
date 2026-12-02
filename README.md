@@ -662,11 +662,38 @@ told how many clips and what lengths suit the video (15 s: about 4-8 clips of 1.
 about 34-58 clips of 1.5-10 s) and that clip lengths must follow the content; a plan whose clips
 are all (nearly) the same length gets a warning and tier `basic`.
 
-**Render time** is printed before `occ render` starts: about 21x the video length by default
-(measured: 314 s for a 15 s video with NVENC), then the median of the renders measured on this
-machine (`.occ-data/render-times.json`; the 1-second setup check does not count). Besides the
-render, each clip, effect and overlay is one `occ` command of about 2 s, so a 3-minute video with
-~45 clips spends a few more minutes before the render starts.
+**Render time** is printed before `occ render` starts, as start-up + seconds per second of video
+(`videoauto/duration.py`): from `python -m videoauto.bench model` when it was run on this machine,
+else fitted from this machine's earlier renders (`.occ-data/render-times.json`), else a default.
+Numbers of one machine are never used on another (host, CPU threads and RAM must match).
+
+#### Render speed (measured, `bench/<machine>.json`)
+
+Same 15 s plan (`output/dotmo-2.plan.json`: 5 clips from 4K Sony footage, 1 transition, 5 colour
+looks, 5 text overlays), libx264, Ryzen 7 5800H / 24 GB, `OPENCHATCUT_RENDER_CONCURRENCY=6`:
+
+| | occ render | build, total | peak RAM (process tree) |
+|---|---|---|---|
+| before: clips from the 4K originals | 186.6 s | 262.9 s | 11.5 GB |
+| render proxies, first build (proxies made) | 66.8 s | 120.3 s | 9.2 GB |
+| render proxies, cache warm | 66.7 s | 94.5 s | 9.2 GB |
+
+- **Render proxies** (`videoauto/render_proxy.py`, `openchatcut.render_proxy: true`): Remotion
+  fetches every output frame from the source by time; from a 4K file that is an 8-megapixel decode
+  per frame for a 1080x1920 picture. The builder instead makes, once per clip, a 1080p H.264 file
+  holding only the used range (plus 1 s either side for transitions), centre-cropped to the frame
+  when the video fills it (not for shake/fisheye/kaleidoscope, which show beyond the frame), cached
+  in `.occ-data/render-proxy/` by the original's sha256 and range, deleted after 30 days unused.
+  Only these files are imported: no `import_folder`, which took 37-56 s because OpenChatCut
+  re-encodes every 4K original it imports (Sony PCM audio). Frames were checked against the
+  source: the proxy build shows the source frame at each frame's time; the 4K path shows the one
+  before (OpenChatCut's own re-encode starts its video 1 frame late).
+- **One occ process per round** (`occ edit --ops`): imports and tracks, placing, then effects,
+  transitions, fades, text and sound settings. 6 occ processes per build instead of one per item
+  (43 for this plan); with proxies the commands take about 21 s in all.
+- **Concurrency**: up to 8 renders faster, CPU stays below 55%; at 10 and 12 the render failed
+  (Remotion compositor) and 8 once ran this 24 GB machine out of memory. Measured with the 4K
+  originals; proxies need less memory, not yet measured above 6.
 
 #### Text overlays (`TEXT:` lines and `brand.colors`)
 
@@ -1235,16 +1262,16 @@ Add `--debug` to any command for a full Python traceback.
   checked against `catalogue.json`, in/out against the source, no overlaps, transitions only on cuts.
   Invalid parts are dropped with a warning, never passed on. Brand text and the user script go
   into this prompt only. Schema: `videoauto/schemas/editplan.schema.json`.
-- **M3 build** (`videoauto/builder/`): `occ project new` → `import_folder` → one `edit_item` per clip
-  → `manage_effects` (LUT) → `edit_item` transitions → fades → text overlays (`edit_track`, then per
-  overlay `edit_item` motion-graphic, `read_timeline`, `edit_item` duration, `update_item_props`)
-  → logo (`import_asset`, `edit_track`, `edit_item` image + transform) → `occ render`, all with one
-  `OPENCHATCUT_DATA_DIR`. A clip of another shape than the target gets an `edit_item` transform
+- **M3 build** (`videoauto/builder/`): render proxies of the used ranges (`ffmpeg`, cached) →
+  `occ project new` → three `occ edit --ops` rounds: imports (`import_asset` per proxy, or
+  `import_folder` for clips without one) and tracks; all clips in one `edit_item`, overlays, logo,
+  sounds; then `manage_effects` (LUT), transitions, fades, overlay text (`update_item_props`), logo
+  transform, sound levels → `occ render`, all with one `OPENCHATCUT_DATA_DIR`. A clip of another shape than the target gets an `edit_item` transform
   scale that fills the frame (`brief.fit`). A failed item is skipped and recorded; the build aborts
   above 30% failures, and always when a text overlay or the logo could not be placed. The render
   counts as done only when the file exists, is not empty and is as long as the timeline; a failed
   build keeps its video as `<name>.loi.mp4`. Render time is OpenChatCut's (Remotion draws every
-  frame); videoauto does not change it.
+  frame); videoauto shortens it by handing over small proxies (Render speed).
 
 ---
 
